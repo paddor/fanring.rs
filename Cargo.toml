@@ -120,3 +120,8 @@ test = false
 name = "fanring-chart"
 path = "src/bin/chart.rs"
 test = true
+
+[[example]]
+name = "fanring-perf-gate"
+path = "src/bin/perf_gate.rs"
+test = true
