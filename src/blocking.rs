@@ -80,9 +80,7 @@ pub(crate) fn send_recheck<T>(
 ) -> Recheck<T, Result<(), T>, bool> {
     match result {
         Ok(()) => Recheck::Done(Ok(()), wake_receiver),
-        Err(TrySendError::Disconnected(value)) => Recheck::Done(Err(value), wake_receiver),
-        // Publishing a deferred batch moved work: wake, then retry unparked.
-        Err(TrySendError::Full(value)) if wake_receiver => Recheck::Progressed(value, true),
+        Err(TrySendError::Disconnected(value)) => Recheck::Done(Err(value), false),
         Err(TrySendError::Full(value)) => Recheck::Pending(value),
     }
 }
