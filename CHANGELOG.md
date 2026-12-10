@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-10
+
 ### Added
 
 - MPSC `try_send_deferred` and `flush` also work with `Coordinated` teardown.
