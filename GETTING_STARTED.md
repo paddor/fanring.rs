@@ -228,9 +228,11 @@ budget. Async operations ignore this setting.
 
 ## Own publication and wakeups
 
-MPSC's `try_send_deferred()` buffers values until `flush()` or a later signaled
-send. It is available with `Deferred` teardown only. A full result flushes
-previous values; callers must flush before waiting for capacity.
+MPSC's `try_send_deferred()` buffers values until `flush()`. Any other send on
+that sender, a full result, a wait for capacity, and sender drop also publish
+the batch and mark the lane ready. With `Coordinated` teardown, one cleanup
+handshake covers the whole batch, and a receiver that closes meanwhile leaves
+the batch's values to the call that ends it.
 
 `try_send_unsignaled()` publishes immediately without marking the lane ready
 or waking the receiver. Use `poll_all_lanes()` before ordinary or tagged

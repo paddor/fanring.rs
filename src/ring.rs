@@ -2,7 +2,8 @@
 //!
 //! Closing a yring consumer alone retains unread values until its producer
 //! drops. Deferred keeps that behavior. Coordinated gives cleanup ownership
-//! to the receiver or to an overlapping send when it finishes.
+//! to the receiver or to an overlapping send when it finishes. A deferred
+//! batch is one send, active until the flush that publishes it.
 
 use std::marker::PhantomData;
 
@@ -26,6 +27,7 @@ pub(crate) fn spsc<T, P: Teardown>(capacity: usize) -> (Producer<T, P>, Consumer
         Producer {
             inner: producer,
             cleanup: cleanup.clone(),
+            batch: false,
             policy: PhantomData,
         },
         Consumer {
@@ -43,12 +45,31 @@ struct Cleanup<T> {
 }
 
 impl<T> Cleanup<T> {
+    /// Start a send. Fails once the receiver closed the lane.
     #[inline]
-    fn begin(&self) -> Option<SendGuard<'_, T>> {
+    fn begin(&self) -> bool {
         self.state
             .compare_exchange(0, ACTIVE, Ordering::Acquire, Ordering::Relaxed)
-            .ok()
-            .map(|_| SendGuard(self))
+            .is_ok()
+    }
+
+    #[inline]
+    fn guard(&self) -> Option<SendGuard<'_, T>> {
+        self.begin().then_some(SendGuard(self))
+    }
+
+    /// End a send. Its values must be published: a receiver that closed
+    /// during the send left their drain to this call.
+    #[inline]
+    fn end(&self) {
+        if self.state.fetch_and(!ACTIVE, Ordering::AcqRel) & CLOSED != 0 {
+            // Taking ownership before dropping payloads avoids running user
+            // destructors under the handoff mutex.
+            let consumer = lock(&self.consumer).take();
+            if let Some(mut consumer) = consumer {
+                discard(&mut consumer);
+            }
+        }
     }
 
     fn close(&self, consumer: yring::Consumer<T>) {
@@ -75,14 +96,7 @@ struct SendGuard<'a, T>(&'a Cleanup<T>);
 impl<T> Drop for SendGuard<'_, T> {
     #[inline]
     fn drop(&mut self) {
-        if self.0.state.fetch_and(!ACTIVE, Ordering::AcqRel) & CLOSED != 0 {
-            // Taking ownership before dropping payloads avoids running user
-            // destructors under the handoff mutex.
-            let consumer = lock(&self.0.consumer).take();
-            if let Some(mut consumer) = consumer {
-                discard(&mut consumer);
-            }
-        }
+        self.0.end();
     }
 }
 
@@ -90,22 +104,46 @@ impl<T> Drop for SendGuard<'_, T> {
 pub(crate) struct Producer<T, P: Teardown> {
     inner: yring::Producer<T>,
     cleanup: Option<Arc<Cleanup<T>>>,
+    /// Deferred values wait for a flush. A coordinated batch also holds the
+    /// lane active, so one handshake covers the whole batch.
+    batch: bool,
     policy: PhantomData<P>,
 }
 
-impl<T> Producer<T, crate::teardown::Deferred> {
+impl<T, P: Teardown> Producer<T, P> {
+    #[inline]
+    fn cleanup(&self) -> &Cleanup<T> {
+        self.cleanup.as_ref().expect("coordinated cleanup")
+    }
+
+    /// Push without publishing. Fails with the value when the ring is full
+    /// or a coordinated lane is closed.
     #[inline]
     pub(crate) fn push_deferred(&mut self, value: T) -> Result<(), T> {
+        if !self.batch {
+            if P::COORDINATED && !self.cleanup().begin() {
+                return Err(value);
+            }
+            self.batch = true;
+        }
         self.inner.push(value)
     }
 
+    /// Whether deferred values wait for a flush.
+    #[inline]
+    pub(crate) const fn has_batch(&self) -> bool {
+        self.batch
+    }
+
+    /// Publish pushed values and end a coordinated batch.
     #[inline]
     pub(crate) fn flush(&mut self) {
         self.inner.flush();
+        if std::mem::take(&mut self.batch) && P::COORDINATED {
+            self.cleanup().end();
+        }
     }
-}
 
-impl<T, P: Teardown> Producer<T, P> {
     #[inline]
     pub(crate) fn is_full(&mut self) -> bool {
         self.inner.is_full()
@@ -113,12 +151,17 @@ impl<T, P: Teardown> Producer<T, P> {
 
     #[inline]
     pub(crate) fn push_and_flush(&mut self, value: T) -> Result<(), T> {
+        if self.batch {
+            // Senders publish and mark a batch before any other send. This
+            // keeps the handshake sound for any other caller.
+            self.flush();
+        }
         if !P::COORDINATED {
             self.inner.push(value)?;
             self.inner.flush();
             return Ok(());
         }
-        let Some(_send) = self.cleanup.as_ref().expect("coordinated cleanup").begin() else {
+        let Some(_send) = self.cleanup.as_ref().expect("coordinated cleanup").guard() else {
             return Err(value);
         };
         self.inner.push(value)?;
@@ -134,13 +177,7 @@ impl<T, P: Teardown> Producer<T, P> {
     #[inline]
     pub(crate) fn is_consumer_dropped(&self) -> bool {
         if P::COORDINATED {
-            self.cleanup
-                .as_ref()
-                .expect("coordinated cleanup")
-                .state
-                .load(Ordering::Acquire)
-                & CLOSED
-                != 0
+            self.cleanup().state.load(Ordering::Acquire) & CLOSED != 0
         } else {
             self.inner.is_consumer_dropped()
         }
@@ -148,7 +185,17 @@ impl<T, P: Teardown> Producer<T, P> {
 
     #[inline]
     pub(crate) fn close(&mut self) {
+        self.flush();
         self.inner.close();
+    }
+}
+
+impl<T, P: Teardown> Drop for Producer<T, P> {
+    fn drop(&mut self) {
+        // Senders close first. This covers any other owner of a batch.
+        if self.batch {
+            self.flush();
+        }
     }
 }
 
@@ -323,7 +370,7 @@ mod tests {
         let drops = Arc::new(AtomicUsize::new(0));
         let (mut tx, rx) = spsc(1);
         tx.push_and_flush(Counted(drops.clone())).unwrap();
-        let send = tx.cleanup.as_ref().unwrap().begin().unwrap();
+        let send = tx.cleanup.as_ref().unwrap().guard().unwrap();
         drop(rx);
         assert_eq!(drops.load(Ordering::Relaxed), 1);
         let value = tx.inner.push(Counted(drops.clone())).unwrap_err();
@@ -348,7 +395,7 @@ mod tests {
             let (paused_tx, paused_rx) = std::sync::mpsc::channel();
             let (resume_tx, resume_rx) = std::sync::mpsc::channel();
             let sender = std::thread::spawn(move || {
-                let send = tx.cleanup.as_ref().unwrap().begin().unwrap();
+                let send = tx.cleanup.as_ref().unwrap().guard().unwrap();
                 if phase == 0 {
                     paused_tx.send(()).unwrap();
                     resume_rx.recv().unwrap();

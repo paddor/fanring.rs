@@ -7,6 +7,7 @@ mod mpmc_handoff;
 mod mpmc_registration;
 mod mpsc_batch;
 mod mpsc_blocking;
+mod mpsc_deferred;
 mod mpsc_fair;
 mod mpsc_readiness;
 mod mpsc_registration;
