@@ -34,7 +34,7 @@ impl<T, P: Teardown> Sender<T, P> {
     /// manual poll. Returns `Err` when the receiver has disconnected.
     pub fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), SendError<()>>> {
         if self.producer.has_batch() {
-            self.flush();
+            self.flush_batch();
         }
         if !self.is_disconnected() && self.producer.is_full() {
             self.signal.space_waiter.register_async(cx.waker());

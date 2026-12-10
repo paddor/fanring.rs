@@ -156,31 +156,32 @@ impl<T, P: Teardown> Sender<T, P> {
 
     #[inline]
     fn try_send_inner(&mut self, value: T) -> (Result<(), TrySendError<T>>, bool) {
-        // A deferred batch goes out first with its own mark, so a failed send
-        // cannot leave it published but unmarked.
-        let wake_batch = self.producer.has_batch() && self.publish_batch();
+        if self.producer.has_batch() {
+            self.flush_batch();
+        }
 
         // The ring also closes when only this lane is retired. Receiver drop
         // closes every ring, including registrations still pending adoption.
         if self.producer.is_consumer_dropped() {
-            return (Err(TrySendError::Disconnected(value)), wake_batch);
+            return (Err(TrySendError::Disconnected(value)), false);
         }
 
         match self.producer.push_and_flush(value) {
             Ok(()) => {
                 let wake_receiver = self.shared.mark_ready(&self.signal);
-                (Ok(()), wake_receiver || wake_batch)
+                (Ok(()), wake_receiver)
             }
-            Err(value) => (Err(self.push_error(value)), wake_batch),
+            Err(value) => (Err(self.push_error(value)), false),
         }
     }
 
-    /// Publish a deferred batch and mark the lane ready. Returns whether the
-    /// receiver needs a wake.
+    /// Publish a pending deferred batch, mark it and wake the receiver before
+    /// another send, so a failed send cannot leave it unmarked. Out of line,
+    /// so the send path neither grows nor moves its value through this call.
     #[cold]
-    fn publish_batch(&mut self) -> bool {
-        self.producer.flush();
-        self.shared.mark_ready(&self.signal)
+    #[inline(never)]
+    pub(super) fn flush_batch(&mut self) {
+        self.flush();
     }
 
     #[inline]
@@ -225,7 +226,7 @@ impl<T, P: Teardown> Sender<T, P> {
     #[inline]
     pub fn try_send_unsignaled(&mut self, value: T) -> Result<(), TrySendError<T>> {
         if self.producer.has_batch() {
-            self.flush();
+            self.flush_batch();
         }
         if self.producer.is_consumer_dropped() {
             return Err(TrySendError::Disconnected(value));

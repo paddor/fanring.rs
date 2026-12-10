@@ -106,6 +106,12 @@ pub(crate) struct Producer<T, P: Teardown> {
     cleanup: Option<Arc<Cleanup<T>>>,
     /// Deferred values wait for a flush. A coordinated batch also holds the
     /// lane active, so one handshake covers the whole batch.
+    // OPTIMIZE: This flag grows `mpsc::Sender` from 104 to 112 bytes. Blocking
+    // u64 MPSC sends measured about 5% slower with it, and so did a control
+    // build that only added an unused field. Without the flag, a coordinated
+    // producer could detect its open batch from its own `ACTIVE` bit when
+    // `begin` fails, and a deferred one by comparing its write position with
+    // the published tail (a new yring method).
     batch: bool,
     policy: PhantomData<P>,
 }
@@ -151,11 +157,9 @@ impl<T, P: Teardown> Producer<T, P> {
 
     #[inline]
     pub(crate) fn push_and_flush(&mut self, value: T) -> Result<(), T> {
-        if self.batch {
-            // Senders publish and mark a batch before any other send. This
-            // keeps the handshake sound for any other caller.
-            self.flush();
-        }
+        // Senders publish and mark a batch before any other send. An open
+        // coordinated batch would make the handshake below fail.
+        debug_assert!(!self.batch, "publish the deferred batch first");
         if !P::COORDINATED {
             self.inner.push(value)?;
             self.inner.flush();
