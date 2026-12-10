@@ -259,6 +259,46 @@ cargo run --example fanring-chart -- --mpmc --results-dir target/saturated-resul
   --output doc/charts/throughput-mpmc-saturated.svg
 ```
 
+### Perf gate
+
+The local perf gate measures fanring MPSC and MPMC throughput at 2 to 8
+producers under both teardown policies, fanring wake latency, and yring SPSC
+throughput with per-item and batch-64 flushes. It checks each cell against
+machine thresholds:
+
+```sh
+cargo run --example fanring-perf-gate
+cargo run --example fanring-perf-gate -- --list
+cargo run --example fanring-perf-gate -- --case mpsc_try --repeat 3 --measure-only
+```
+
+It builds the benchmark targets in `target/perf-gate`, fanring with the
+`async` feature and yring with its default features, as OMQ uses them. On
+x86_64 it adds `-C llvm-args=-x86-branches-within-32B-boundaries`: on
+Skylake-derived CPUs the JCC erratum moves identical loops by up to 20%
+between builds. Each run measures both policies or both flush modes in one
+process with a scratch result root, so `~/.cache/fanring` and
+`~/.cache/yring` stay untouched. A failing cell is measured once more and
+keeps its better value; `--repeat N` reports the median of N measurements.
+Before measuring, the gate waits up to `FANRING_PERF_WAIT_SECS` (default 30)
+for cargo, rustc and test processes in this repository to exit, then
+`FANRING_PERF_QUIESCE_SECS` (default 10) more.
+
+Thresholds live in the ignored `.perf_hw` in the repository root. Keys are
+the names `--list` prints. `_items_s` keys are minimums, `_us` keys maximums,
+and cells without a key are only printed:
+
+```text
+[mpsc_try]
+deferred_u64_4p_items_s=205000000
+
+[wake]
+mpsc_recv_p50_us=10.8
+```
+
+Without `.perf_hw`, a smaller smoke gate checks MPSC and SPSC u64 throughput
+against 1M items/s and wake latency against 1 ms.
+
 ## Charts
 
 ### SPSC comparison
@@ -281,8 +321,11 @@ iterations. Result rows record both settings; the chart rejects mixed workloads.
 
 `YRING_BENCH_SECS`, `YRING_BENCH_SAMPLES`, `YRING_BENCH_WARMUP_SECS`,
 `YRING_BENCH_CPUS` (producer,consumer CPU IDs), `YRING_BENCH_RESULTS`, and
-`YRING_BENCH_SOURCE_REVISION` override defaults. Outside a Git checkout, provide
-the source revision explicitly. The generator accepts `--results` and `--output`.
+`YRING_BENCH_SOURCE_REVISION` override defaults. `YRING_BENCH_CHANNELS` and
+`YRING_BENCH_PAYLOADS` take comma-separated channel and payload names as rows
+record them; the chart skips such filtered runs. Outside a Git checkout,
+provide the source revision explicitly. The generator accepts `--results` and
+`--output`.
 
 ### MPSC and MPMC
 
