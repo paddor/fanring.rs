@@ -356,74 +356,128 @@ fn flume_bounded<T: Copy + Send + 'static>(
     rate(received, sent, start)
 }
 
+/// Channel names in result rows, in suite order.
+const CHANNELS: [&str; 6] = [
+    "yring (batch=1)",
+    "yring (batch=64)",
+    "rtrb per-item",
+    "rtrb chunked",
+    "crossbeam bounded",
+    "flume bounded",
+];
+
+/// Payload names in result rows, in suite order.
+const PAYLOADS: [&str; 4] = ["u64", "[u8; 32]", "[u8; 64]", "[u8; 128]"];
+
+/// Names from the comma-separated variable `var`, or all `names` when it is
+/// unset. Panics on an unknown name.
+fn selected(var: &str, names: &[&'static str]) -> Vec<&'static str> {
+    let Ok(value) = std::env::var(var) else {
+        return names.to_vec();
+    };
+    let wanted: Vec<&str> = value.split(',').map(str::trim).collect();
+    if let Some(unknown) = wanted.iter().find(|name| !names.contains(name)) {
+        panic!("unknown {var} entry {unknown:?}");
+    }
+    names
+        .iter()
+        .copied()
+        .filter(|name| wanted.contains(name))
+        .collect()
+}
+
 struct Run {
     config: Config,
     samples: usize,
     warmup: Duration,
     id: String,
     source_revision: String,
+    channels: Vec<&'static str>,
     results: BufWriter<std::fs::File>,
+}
+
+/// One measured sample of one channel.
+struct Sample<'a> {
+    channel: &'a str,
+    payload: &'a str,
+    payload_bytes: usize,
+    batch_size: usize,
+    index: usize,
+    throughput: f64,
 }
 
 fn run_suite<T: Copy + Send + 'static>(run: &mut Run, payload: &str, val: T) {
     type Bench<T> = fn(Config, usize, usize, T) -> f64;
-    let cases: [(&str, Bench<T>); 6] = [
-        ("yring (batch=1)", yring_bench),
-        ("yring (batch=64)", yring_bench),
-        ("rtrb per-item", rtrb_per_item),
-        ("rtrb chunked", rtrb_chunked),
-        ("crossbeam bounded", crossbeam_bounded),
-        ("flume bounded", flume_bounded),
+    let benches: [Bench<T>; 6] = [
+        yring_bench,
+        yring_bench,
+        rtrb_per_item,
+        rtrb_chunked,
+        crossbeam_bounded,
+        flume_bounded,
     ];
+    let cases: Vec<usize> = (0..CHANNELS.len())
+        .filter(|&index| run.channels.contains(&CHANNELS[index]))
+        .collect();
     println!("--- {payload} ---");
     let batch_for = |index| if index == 1 || index == 3 { 64 } else { 1 };
     if !run.warmup.is_zero() {
-        for (index, (_, bench)) in cases.iter().enumerate() {
-            bench(
-                Config {
-                    duration: run.warmup,
-                    ..run.config
-                },
-                1024,
-                batch_for(index),
-                val,
-            );
+        let warmup = Config {
+            duration: run.warmup,
+            ..run.config
+        };
+        for &index in &cases {
+            benches[index](warmup, 1024, batch_for(index), val);
         }
     }
     for sample in 0..run.samples {
         for offset in 0..cases.len() {
-            let index = (offset + sample) % cases.len();
-            let (channel, bench) = cases[index];
-            let throughput = bench(run.config, 1024, batch_for(index), val);
+            let index = cases[(offset + sample) % cases.len()];
+            let throughput = benches[index](run.config, 1024, batch_for(index), val);
+            let channel = CHANNELS[index];
             println!(
                 "  {channel:<20} sample {}: {:>7.1}M items/s",
                 sample + 1,
                 throughput / 1_000_000.0
             );
-            let row = serde_json::json!({
-                "run_id": run.id,
-                "source_revision": run.source_revision,
-                "channel": channel,
-                "payload": payload,
-                "payload_bytes": std::mem::size_of::<T>(),
-                "capacity": 1024,
-                "batch_size": batch_for(index),
-                "sample": sample,
-                "samples": run.samples,
-                "expected_rows": 24 * run.samples,
-                "duration_secs": run.config.duration.as_secs_f64(),
-                "warmup_secs": run.warmup.as_secs_f64(),
-                "producer_cpu": run.config.cpus[0].id,
-                "consumer_cpu": run.config.cpus[1].id,
-                "payload_handling": "read_each_value",
-                "time_check_interval": TIME_CHECK_INTERVAL,
-                "throughput_items_per_sec": throughput,
-            });
-            serde_json::to_writer(&mut run.results, &row).expect("write benchmark row");
-            writeln!(run.results).expect("write benchmark newline");
-            run.results.flush().expect("flush benchmark results");
+            let sample = Sample {
+                channel,
+                payload,
+                payload_bytes: std::mem::size_of::<T>(),
+                batch_size: batch_for(index),
+                index: sample,
+                throughput,
+            };
+            write_row(run, &sample);
         }
     }
+}
+
+fn write_row(run: &mut Run, sample: &Sample<'_>) {
+    let row = serde_json::json!({
+        "run_id": run.id,
+        "source_revision": run.source_revision,
+        "channel": sample.channel,
+        "payload": sample.payload,
+        "payload_bytes": sample.payload_bytes,
+        "capacity": 1024,
+        "batch_size": sample.batch_size,
+        "sample": sample.index,
+        "samples": run.samples,
+        // A full run's row count, also for filtered runs: the chart then
+        // skips them as incomplete.
+        "expected_rows": CHANNELS.len() * PAYLOADS.len() * run.samples,
+        "duration_secs": run.config.duration.as_secs_f64(),
+        "warmup_secs": run.warmup.as_secs_f64(),
+        "producer_cpu": run.config.cpus[0].id,
+        "consumer_cpu": run.config.cpus[1].id,
+        "payload_handling": "read_each_value",
+        "time_check_interval": TIME_CHECK_INTERVAL,
+        "throughput_items_per_sec": sample.throughput,
+    });
+    serde_json::to_writer(&mut run.results, &row).expect("write benchmark row");
+    writeln!(run.results).expect("write benchmark newline");
+    run.results.flush().expect("flush benchmark results");
 }
 
 fn seconds(name: &str, default: f64) -> Duration {
@@ -484,6 +538,8 @@ fn main() {
     let samples = std::env::var("YRING_BENCH_SAMPLES")
         .map_or(5, |value| value.parse().expect("invalid sample count"));
     assert!(samples > 0, "sample count must be positive");
+    let channels = selected("YRING_BENCH_CHANNELS", &CHANNELS);
+    let payloads = selected("YRING_BENCH_PAYLOADS", &PAYLOADS);
     let cpus = cpu_pair();
     let path = results_path();
     let results = open_results(&path);
@@ -505,10 +561,16 @@ fn main() {
             .as_nanos()
             .to_string(),
         source_revision,
+        channels,
         results,
     };
-    run_suite(&mut run, "u64", 0u64);
-    run_suite(&mut run, "[u8; 32]", [0u8; 32]);
-    run_suite(&mut run, "[u8; 64]", [0u8; 64]);
-    run_suite(&mut run, "[u8; 128]", [0u8; 128]);
+    for payload in payloads {
+        match payload {
+            "u64" => run_suite(&mut run, payload, 0u64),
+            "[u8; 32]" => run_suite(&mut run, payload, [0u8; 32]),
+            "[u8; 64]" => run_suite(&mut run, payload, [0u8; 64]),
+            "[u8; 128]" => run_suite(&mut run, payload, [0u8; 128]),
+            _ => unreachable!("selected payloads come from PAYLOADS"),
+        }
+    }
 }
