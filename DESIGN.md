@@ -141,7 +141,8 @@ staged values may be destroyed sooner than retained ring values.
 Coordinated lanes have shared active/closed state and a consumer handoff slot.
 The receiver drains its visible unread values and closes the lane. An active
 send takes responsibility for any late publication; without an active send,
-the receiver completes the drain. Receiver teardown never waits for a stalled producer thread. Ring allocations stay alive with their sender handles.
+the receiver completes the drain. A deferred batch is one active send from its
+first value until it is published. Receiver teardown never waits for a stalled producer thread. Ring allocations stay alive with their sender handles.
 
 Payload destructors run outside the handoff mutex on the receiver or producer
 thread. As with ordinary Rust destruction, a destructor can itself block or

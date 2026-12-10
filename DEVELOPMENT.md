@@ -54,7 +54,10 @@ disconnect, and deferred publication. Endpoints stay alive across joins so
 drop notifications cannot hide a missed capacity wake. Async wake counters
 are Loom atomics. `lane_loom` covers pause/resume, targeted drainage, mixed
 capacities, stale IDs, closure, and tagged receive cancellation with both
-teardown policies. The dependency's `AtomicWaker` internals are not instrumented;
+teardown policies. `loom/mpsc_deferred` covers deferred batches with both
+policies: publication by flush, other sends, capacity waits and drop, and
+receiver drop or lane closure racing an open batch. The dependency's
+`AtomicWaker` internals are not instrumented;
 these models check fanring's publication/registration protocol, assuming that
 dependency's register/wake contract. They are bounded exploration, not a proof
 of all schedules or arbitrary queue sizes.

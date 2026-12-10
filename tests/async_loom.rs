@@ -78,3 +78,33 @@ fn receiver_drop_racing_registration_cannot_leave_sender_asleep() {
         assert!(matches!(tx.poll_ready(&mut cx), Poll::Ready(Err(_))));
     });
 }
+
+#[test]
+fn poll_ready_publishes_a_full_batch_to_a_parked_receiver() {
+    fn check<P: fanring::teardown::Teardown>() {
+        loom::model(|| {
+            let (mut tx, mut rx) = mpsc::channel_with_policy::<_, P>(2);
+            tx.try_send_deferred(0).unwrap();
+            tx.try_send_deferred(1).unwrap();
+            let wakes = Arc::new(Wakes::default());
+            let waker = Waker::from(wakes.clone());
+            let mut cx = Context::from_waker(&waker);
+            let receiver = loom::thread::spawn(move || {
+                assert_eq!(rx.recv(), Ok(0));
+                assert_eq!(rx.recv(), Ok(1));
+                rx.release_consumed();
+                rx
+            });
+            let result = tx.poll_ready(&mut cx);
+            let mut rx = receiver.join().unwrap();
+            if result.is_pending() {
+                assert!(wakes.0.load(Ordering::Relaxed) > 0);
+            }
+            assert_eq!(tx.poll_ready(&mut cx), Poll::Ready(Ok(())));
+            tx.try_send(2).unwrap();
+            assert_eq!(rx.try_recv(), Ok(2));
+        });
+    }
+    check::<fanring::teardown::Deferred>();
+    check::<fanring::teardown::Coordinated>();
+}

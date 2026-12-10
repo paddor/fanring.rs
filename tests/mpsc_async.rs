@@ -249,3 +249,25 @@ fn async_bulk_moves_published_values_without_pending() {
         assert_eq!(rx.recv_batch_into_async(&mut out, 4).await, Err(RecvError));
     });
 }
+
+fn check_poll_ready_publishes_a_full_batch<P: fanring::teardown::Teardown>() {
+    let (mut tx, mut rx) = mpsc::channel_with_policy::<_, P>(2);
+    let wakes = Arc::new(Wakes::default());
+    let waker = Waker::from(wakes.clone());
+    let mut cx = Context::from_waker(&waker);
+    tx.try_send_deferred(0).unwrap();
+    tx.try_send_deferred(1).unwrap();
+    // Waiting for capacity publishes and signals the batch that fills it.
+    assert!(tx.poll_ready(&mut cx).is_pending());
+    assert_eq!(rx.try_recv_fair(), Ok(0));
+    assert_eq!(rx.try_recv_fair(), Ok(1));
+    rx.release_consumed();
+    assert_eq!(wakes.0.load(Ordering::Relaxed), 1);
+    assert_eq!(tx.poll_ready(&mut cx), Poll::Ready(Ok(())));
+}
+
+#[test]
+fn poll_ready_publishes_a_full_batch() {
+    check_poll_ready_publishes_a_full_batch::<fanring::teardown::Deferred>();
+    check_poll_ready_publishes_a_full_batch::<Coordinated>();
+}

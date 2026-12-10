@@ -6,6 +6,7 @@ use crate::blocking::{self, Attempt, Blocking, Recheck};
 use crate::compat::{Arc, Ordering};
 use crate::config::{SpinWait, WaitStrategy};
 use crate::ready::LaneSignal;
+use crate::ring::FirstPanic;
 
 use super::{
     LaneId, LaneKey, SendError, SendTimeoutError, Shared, TryRegisterBoundedError,
@@ -155,19 +156,31 @@ impl<T, P: Teardown> Sender<T, P> {
 
     #[inline]
     fn try_send_inner(&mut self, value: T) -> (Result<(), TrySendError<T>>, bool) {
+        // A deferred batch goes out first with its own mark, so a failed send
+        // cannot leave it published but unmarked.
+        let wake_batch = self.producer.has_batch() && self.publish_batch();
+
         // The ring also closes when only this lane is retired. Receiver drop
         // closes every ring, including registrations still pending adoption.
         if self.producer.is_consumer_dropped() {
-            return (Err(TrySendError::Disconnected(value)), false);
+            return (Err(TrySendError::Disconnected(value)), wake_batch);
         }
 
         match self.producer.push_and_flush(value) {
             Ok(()) => {
                 let wake_receiver = self.shared.mark_ready(&self.signal);
-                (Ok(()), wake_receiver)
+                (Ok(()), wake_receiver || wake_batch)
             }
-            Err(value) => (Err(self.push_error(value)), false),
+            Err(value) => (Err(self.push_error(value)), wake_batch),
         }
+    }
+
+    /// Publish a deferred batch and mark the lane ready. Returns whether the
+    /// receiver needs a wake.
+    #[cold]
+    fn publish_batch(&mut self) -> bool {
+        self.producer.flush();
+        self.shared.mark_ready(&self.signal)
     }
 
     #[inline]
@@ -194,7 +207,9 @@ impl<T, P: Teardown> Sender<T, P> {
     /// [`Receiver::poll_all_lanes`](super::Receiver::poll_all_lanes) also makes
     /// them discoverable through ordinary and tagged receives. Otherwise those
     /// receives need a later signaled send or [`flush`](Self::flush) on the same
-    /// lane. Signaled and unsignaled sends may be mixed on one lane.
+    /// lane. Signaled and unsignaled sends may be mixed on one lane. A pending
+    /// [deferred](Self::try_send_deferred) batch is published and signaled
+    /// first.
     ///
     /// The caller provides the wakeup. Between this send and reading its own
     /// wake flag, the caller needs a sequentially consistent fence, and the
@@ -209,6 +224,9 @@ impl<T, P: Teardown> Sender<T, P> {
     /// was closed.
     #[inline]
     pub fn try_send_unsignaled(&mut self, value: T) -> Result<(), TrySendError<T>> {
+        if self.producer.has_batch() {
+            self.flush();
+        }
         if self.producer.is_consumer_dropped() {
             return Err(TrySendError::Disconnected(value));
         }
@@ -328,14 +346,18 @@ impl<T, P: Teardown> Sender<T, P> {
     pub fn same_channel(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.shared, &other.shared)
     }
-}
 
-impl<T> Sender<T, Deferred> {
     /// Enqueue without publishing, allowing one publication for a batch.
     ///
-    /// Call [`flush`](Self::flush) before waiting for space or data. An ordinary
-    /// successful send or dropping this sender also publishes pending values.
-    /// Only the deferred teardown policy supports unpublished values.
+    /// Call [`flush`](Self::flush) to end the batch. Any other send on this
+    /// sender, a full result, a wait for capacity, and dropping this sender
+    /// also publish the batch and mark the lane ready. Call `flush` before
+    /// waiting for data elsewhere.
+    ///
+    /// With [`Coordinated`](crate::teardown::Coordinated) teardown, one
+    /// cleanup handshake covers the batch from its first value until it is
+    /// published. A receiver closing in between leaves the batch's values to
+    /// the call that publishes it, so keep batches short.
     ///
     /// # Errors
     ///
@@ -346,6 +368,8 @@ impl<T> Sender<T, Deferred> {
     #[inline]
     pub fn try_send_deferred(&mut self, value: T) -> Result<(), TrySendError<T>> {
         if self.producer.is_consumer_dropped() {
+            // A closed coordinated lane leaves the batch's values to its end.
+            self.producer.flush();
             return Err(TrySendError::Disconnected(value));
         }
         self.producer.push_deferred(value).map_err(|value| {
@@ -398,9 +422,13 @@ impl<T, P: Teardown> Drop for Sender<T, P> {
     fn drop(&mut self) {
         #[cfg(feature = "async")]
         self.cancel_send_wait();
-        self.producer.close();
+        // Ending a coordinated batch on a closed lane drops its values. A
+        // payload destructor panic there must not hide this sender's exit.
+        let mut panic = FirstPanic::default();
+        panic.run(|| self.producer.close());
         let _ = self.shared.mark_ready(&self.signal);
         self.shared.live_senders.fetch_sub(1, Ordering::AcqRel);
         self.shared.data_waiter.notify();
+        panic.resume();
     }
 }

@@ -26,11 +26,16 @@ impl<T, P: Teardown> Sender<T, P> {
 
     /// Poll this sender's capacity without reserving a slot.
     ///
+    /// Publishes a pending [deferred](Self::try_send_deferred) batch first,
+    /// so the receiver can free the capacity it waits for.
     /// Registers only this producer's waker. A subsequent poll replaces the
     /// previous registration; `&mut self` excludes simultaneous send futures.
     /// Use [`cancel_send_wait`](Self::cancel_send_wait) when abandoning a
     /// manual poll. Returns `Err` when the receiver has disconnected.
     pub fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), SendError<()>>> {
+        if self.producer.has_batch() {
+            self.flush();
+        }
         if !self.is_disconnected() && self.producer.is_full() {
             self.signal.space_waiter.register_async(cx.waker());
             if !self.is_disconnected() && self.producer.is_full() {

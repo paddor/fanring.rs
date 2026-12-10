@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- MPSC `try_send_deferred` and `flush` also work with `Coordinated` teardown.
+  One cleanup handshake and one ready mark cover the whole batch instead of
+  one per send.
+
+### Changed
+
+- Any other MPSC send, `poll_ready`, and a blocking or async wait for
+  capacity publish a pending deferred batch and mark its lane ready first.
+  Before, `send` after deferred sends filled the lane waited forever on a
+  receiver that could not see them, and a failed `try_send` left the batch
+  unpublished.
+
 ## [0.3.12] - 2026-11-22
 
 ### Changed
