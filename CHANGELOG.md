@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- MSRV is Rust 1.92.
+
 ## [0.3.13] - 2026-12-10
 
 ### Added

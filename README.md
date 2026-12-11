@@ -4,7 +4,7 @@ Typed MPSC and MPMC channels with one bounded SPSC ring per producer.
 Each sender writes to its own ring; the receive side batches work across lanes.
 Senders can register dynamically.
 
-Requires Rust 1.93 or newer. The workspace also contains
+Requires Rust 1.92 or newer. The workspace also contains
 [`yring`](yring/README.md), published independently.
 
 ## Quick start

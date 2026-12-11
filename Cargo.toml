@@ -4,7 +4,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.92"
 license = "ISC"
 authors = ["Patrik Wenger <paddor@gmail.com>"]
 repository = "https://github.com/paddor/fanring.rs"
@@ -31,7 +31,7 @@ cast_precision_loss = "allow"
 name = "fanring"
 version = "0.3.13"
 edition = "2024"
-rust-version = "1.93"
+rust-version = "1.92"
 autobins = false
 license = "ISC"
 description = "High-throughput typed MPSC and MPMC channels with per-producer backpressure"

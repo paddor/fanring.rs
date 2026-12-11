@@ -20,7 +20,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         rust:
-          - 1.93.0
+          - 1.92.0
           - stable
     steps:
       - uses: actions/checkout@v6
@@ -92,7 +92,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - name: Install Rust
-        run: rustup toolchain install 1.93 --profile minimal
+        run: rustup toolchain install 1.92 --profile minimal
       - uses: taiki-e/install-action@v2
         with:
           tool: cross

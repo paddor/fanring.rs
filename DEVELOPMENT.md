@@ -19,7 +19,7 @@ select one crate. A versioned path dependency uses the local yring during
 development and the published yring when fanring is packaged.
 
 `.github/workflows/ci.yml` tests both crates on Linux, macOS, and Windows,
-checks Rust 1.93, builds documentation, verifies packages, and checks 32-bit
+checks Rust 1.92, builds documentation, verifies packages, and checks 32-bit
 and WebAssembly targets. Linux 32-bit tests run through `cross`.
 `.github/workflows/concurrency.yml` gates changes with both Loom suites and
 yring Miri. Weekly checks also exercise fanring Miri in both aliasing modes
@@ -97,7 +97,7 @@ Review the release-plz PR, verify its semver bump, and move the relevant
 release PR, run:
 
 ```sh
-cargo +1.93.0 test --workspace --all-features --locked
+cargo +1.92.0 test --workspace --all-features --locked
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 cargo package --workspace --all-features --locked

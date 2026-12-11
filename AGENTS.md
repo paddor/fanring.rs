@@ -25,7 +25,7 @@ and forbids `unsafe_code`. `yring` warns on clippy `pedantic`; `fanring`
 warns on `too_many_lines`.
 
 `clippy.toml` caps functions at 60 lines and 5 parameters. Rust 2024
-edition, MSRV **1.93**. ASCII-only source.
+edition, MSRV **1.92**. ASCII-only source.
 
 ## Code quality
 
