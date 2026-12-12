@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-12
+
 ### Changed
 
 - Loom is an optional dependency behind a new `loom` feature, so it no longer
