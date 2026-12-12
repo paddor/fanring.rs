@@ -1,6 +1,6 @@
 [package]
 name = "yring"
-version = "0.3.23"
+version = "0.3.24"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
