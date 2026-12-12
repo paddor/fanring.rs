@@ -2,7 +2,7 @@
 
 Bounded SPSC ring buffer with ypipe-style batched flush/prefetch.
 
-Requires Rust 1.93 or newer.
+Requires Rust 1.92 or newer.
 
 ## Batched publication
 
