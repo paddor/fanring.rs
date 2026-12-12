@@ -1,5 +1,5 @@
 //! Loom models of the SPSC ring.
-#![cfg(all(loom, target_pointer_width = "64"))]
+#![cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 
 mod async_endpoints;
 mod growth;

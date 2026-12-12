@@ -38,9 +38,9 @@ pub use crate::error::{
 /// the one that applies.
 pub const MAX_CAPACITY_PER_SENDER: usize = 1usize << (usize::BITS - 2);
 
-#[cfg(not(loom))]
+#[cfg(not(all(feature = "loom", loom)))]
 const PREFETCH_LIMIT: usize = 64;
-#[cfg(loom)]
+#[cfg(all(feature = "loom", loom))]
 const PREFETCH_LIMIT: usize = 2;
 const TRY_RECV_RETRIES: usize = 1;
 
@@ -136,9 +136,9 @@ fn build_channel<T, P: Teardown>(capacity_per_sender: usize) -> (Sender<T, P>, R
     let ready = std::sync::Arc::new(registry.clone_ready_topology());
     let shared = Arc::new(Shared {
         registry: Mutex::new(registry),
-        #[cfg(not(loom))]
+        #[cfg(not(all(feature = "loom", loom)))]
         work_queues: ArcSwap::from_pointee(vec![(0, local.clone())]),
-        #[cfg(loom)]
+        #[cfg(all(feature = "loom", loom))]
         work_queues: Mutex::new(vec![(0, local.clone())]),
         ready: ArcSwap::new(ready.clone()),
         ready_generation: AtomicUsize::new(0),
@@ -182,9 +182,9 @@ fn build_channel<T, P: Teardown>(capacity_per_sender: usize) -> (Sender<T, P>, R
 
 pub(crate) struct Shared<T, P: Teardown> {
     registry: Mutex<Registry<T, P>>,
-    #[cfg(not(loom))]
+    #[cfg(not(all(feature = "loom", loom)))]
     work_queues: ArcSwap<Vec<(usize, WorkQueue<T>)>>,
-    #[cfg(loom)]
+    #[cfg(all(feature = "loom", loom))]
     work_queues: Mutex<Vec<(usize, WorkQueue<T>)>>,
     ready: ArcSwap<ReadyTopology<T, P>>,
     ready_generation: AtomicUsize,
@@ -237,10 +237,10 @@ impl<T, P: Teardown> Shared<T, P> {
         let local = WorkQueue::bounded(PREFETCH_LIMIT);
         let mut registry = lock(&self.registry);
         let id = registry.register_receiver(local.clone());
-        #[cfg(not(loom))]
+        #[cfg(not(all(feature = "loom", loom)))]
         self.work_queues
             .store(std::sync::Arc::new(registry.clone_work_queues()));
-        #[cfg(loom)]
+        #[cfg(all(feature = "loom", loom))]
         {
             *lock(&self.work_queues) = registry.clone_work_queues();
         }
@@ -253,10 +253,10 @@ impl<T, P: Teardown> Shared<T, P> {
     fn unregister_receiver(&self, id: usize) {
         let mut registry = lock(&self.registry);
         registry.unregister_receiver(id);
-        #[cfg(not(loom))]
+        #[cfg(not(all(feature = "loom", loom)))]
         self.work_queues
             .store(std::sync::Arc::new(registry.clone_work_queues()));
-        #[cfg(loom)]
+        #[cfg(all(feature = "loom", loom))]
         {
             *lock(&self.work_queues) = registry.clone_work_queues();
         }

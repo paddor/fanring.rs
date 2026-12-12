@@ -1,5 +1,5 @@
 //! End-to-end Loom models of the MPSC and MPMC channels.
-#![cfg(all(loom, target_pointer_width = "64"))]
+#![cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 
 mod drop_cleanup;
 mod mpmc_blocking;

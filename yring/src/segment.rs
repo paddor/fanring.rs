@@ -10,7 +10,7 @@ use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
 use crate::Cursor;
-#[cfg(not(all(loom, target_pointer_width = "64")))]
+#[cfg(not(all(feature = "loom", loom, target_pointer_width = "64")))]
 use crate::compat::UnsafeCellExt;
 use crate::compat::{AtomicPtr, Ordering, UnsafeCell};
 
@@ -154,7 +154,7 @@ impl<T> Segment<T> {
     /// `start + len` must not exceed the capacity, the slots must hold
     /// initialized values owned by the caller, and `dst` must be valid for
     /// `len` writes.
-    #[cfg(not(all(loom, target_pointer_width = "64")))]
+    #[cfg(not(all(feature = "loom", loom, target_pointer_width = "64")))]
     #[inline]
     unsafe fn move_slots(&self, start: usize, len: usize, dst: *mut T) {
         // SAFETY: `UnsafeCell` and `MaybeUninit` are both `repr(transparent)`,
@@ -174,7 +174,7 @@ impl<T> Segment<T> {
     ///
     /// Same contract as the non-loom implementation. Loom tracks each cell
     /// access separately, so this moves one slot at a time.
-    #[cfg(all(loom, target_pointer_width = "64"))]
+    #[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
     unsafe fn move_slots(&self, start: usize, len: usize, dst: *mut T) {
         for (offset, slot) in self.buf[start..start + len].iter().enumerate() {
             // SAFETY: the caller guarantees the slot is initialized and owned

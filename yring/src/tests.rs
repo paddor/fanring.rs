@@ -80,7 +80,7 @@ fn prefetch_and_pop_with_full_wakes_for_unflushed_full_ring() {
     assert_eq!(c.prefetch_and_pop(), Some(30));
 }
 
-#[cfg(all(loom, target_pointer_width = "64"))]
+#[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 #[test]
 fn prefetch_and_pop_with_full_handles_cursor_wrap() {
     let base = usize::MAX - 1;
@@ -232,7 +232,7 @@ fn producer_owner_rejects_concurrent_producer_thread() {
     assert_ne!(first.is_ok(), second.is_ok());
 }
 
-#[cfg(not(loom))]
+#[cfg(not(all(feature = "loom", loom)))]
 #[test]
 fn producer_owner_tokens_never_wrap() {
     use crate::producer::allocate_thread_token;

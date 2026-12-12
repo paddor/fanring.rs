@@ -183,9 +183,9 @@ impl<T, P: Teardown> Receiver<T, P> {
             return WorkPop::Empty { generation };
         }
 
-        #[cfg(not(loom))]
+        #[cfg(not(all(feature = "loom", loom)))]
         let work_queues = self.shared.work_queues.load();
-        #[cfg(loom)]
+        #[cfg(all(feature = "loom", loom))]
         let work_queues = crate::compat::lock(&self.shared.work_queues);
         let len = work_queues.len();
         for offset in 0..len {

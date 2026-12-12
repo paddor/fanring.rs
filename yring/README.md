@@ -187,7 +187,7 @@ The Loom suite models SPSC cursor ordering, wraparound, producer drop,
 segment growth, `push_async` wakeups, and upper-layer readiness patterns:
 
 ```sh
-RUSTFLAGS="--cfg loom" cargo test -p yring --features async --test loom
+RUSTFLAGS="--cfg loom" cargo test -p yring --features async,loom --test loom
 ```
 
 Loom builds model `AtomicWaker`'s documented registration/wake ordering with

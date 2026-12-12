@@ -35,10 +35,10 @@ pub use crate::error::{
     TryRegisterBoundedError, TryRegisterError, TrySendError,
 };
 
-#[cfg(not(all(loom, target_pointer_width = "64")))]
+#[cfg(not(all(feature = "loom", loom, target_pointer_width = "64")))]
 static NEXT_CHANNEL_ID: AtomicU64 = AtomicU64::new(0);
 
-#[cfg(all(loom, target_pointer_width = "64"))]
+#[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 loom::lazy_static! {
     static ref NEXT_CHANNEL_ID: AtomicU64 = AtomicU64::new(0);
 }
@@ -70,9 +70,9 @@ const PREFETCH_LIMIT: usize = 64;
 const READY_POLL_INTERVAL: usize = 64;
 // Keep small rings' existing credit granularity. Smaller batches can turn
 // multi-producer traffic into repeated space-wait/notify contention.
-#[cfg(not(loom))]
+#[cfg(not(all(feature = "loom", loom)))]
 const MIN_RELEASE_BATCH: usize = 64;
-#[cfg(loom)]
+#[cfg(all(feature = "loom", loom))]
 const MIN_RELEASE_BATCH: usize = 2;
 
 /// Create an MPSC channel with one bounded ring per sender.
@@ -360,7 +360,7 @@ impl<T, P: Teardown> Registry<T, P> {
     }
 }
 
-#[cfg(all(test, not(loom)))]
+#[cfg(all(test, not(all(feature = "loom", loom))))]
 mod tests {
     use super::*;
 

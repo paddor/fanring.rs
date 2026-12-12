@@ -8,9 +8,9 @@ const CLOCK_CHECK_INTERVAL: usize = 16;
 /// A time budget keeps the window independent of per-attempt cost. It is
 /// about one park and wake round trip, which bounds wasted spinning by the
 /// cost of parking.
-#[cfg(not(all(loom, target_pointer_width = "64")))]
+#[cfg(not(all(feature = "loom", loom, target_pointer_width = "64")))]
 pub(crate) const PARK_SPIN: Duration = Duration::from_micros(10);
-#[cfg(all(loom, target_pointer_width = "64"))]
+#[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 pub(crate) const PARK_SPIN: Duration = Duration::ZERO;
 
 /// Policy used by synchronous blocking operations before they park.
@@ -156,7 +156,7 @@ mod tests {
     use super::{SpinWait, WaitStrategy};
     use std::time::{Duration, Instant};
 
-    #[cfg(not(loom))]
+    #[cfg(not(all(feature = "loom", loom)))]
     #[test]
     fn park_spins_for_the_park_budget() {
         let started = Instant::now();

@@ -1,4 +1,4 @@
-#![cfg(not(loom))]
+#![cfg(not(all(feature = "loom", loom)))]
 
 use fanring::mpsc::{TryRecvError, channel_with_policy};
 use fanring::teardown::{Coordinated, Deferred, Teardown};

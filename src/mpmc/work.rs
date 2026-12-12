@@ -128,7 +128,7 @@ impl<T> std::fmt::Debug for WorkQueue<T> {
     }
 }
 
-#[cfg(all(test, not(loom)))]
+#[cfg(all(test, not(all(feature = "loom", loom))))]
 mod tests {
     use super::WorkQueue;
 
@@ -183,7 +183,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, loom, target_pointer_width = "64"))]
+#[cfg(all(test, feature = "loom", loom, target_pointer_width = "64"))]
 mod loom_tests {
     use loom::thread;
 

@@ -57,7 +57,7 @@ impl Drop for Publication<'_> {
     }
 }
 
-#[cfg(all(test, loom, target_pointer_width = "64"))]
+#[cfg(all(test, feature = "loom", loom, target_pointer_width = "64"))]
 mod loom_tests {
     use super::PublicationTracker;
     use crate::compat::{Arc, AtomicBool, Ordering};

@@ -1,4 +1,4 @@
-#![cfg(all(loom, target_pointer_width = "64"))]
+#![cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 
 //! Receiver-owned lane control, publication, and producer capacity waits.
 //! Keep endpoints alive across joins so teardown cannot rescue a missed wake.

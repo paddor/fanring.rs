@@ -1,4 +1,4 @@
-#![cfg(all(loom, target_pointer_width = "64"))]
+#![cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 
 //! Credit publication and parking, through the real MPSC endpoints.
 //!

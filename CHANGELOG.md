@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Loom is an optional dependency behind a new `loom` feature, so it no longer
+  appears in dependent lockfiles. Loom models need both the feature and
+  `RUSTFLAGS="--cfg loom"`. `concurrent-queue/loom` is enabled only by the
+  feature.
+
 ## [0.3.14] - 2026-12-12
 
 ### Changed

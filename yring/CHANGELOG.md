@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `async_spsc_growing`: an async ring that starts small and grows to its
+  capacity, like `spsc_growing`.
+
+### Changed
+
+- Loom is an optional dependency behind a new `loom` feature, so it no longer
+  appears in dependent lockfiles. Loom models need both the feature and
+  `RUSTFLAGS="--cfg loom"`.
+
 ## [0.3.23] - 2026-12-12
 
 ### Changed
