@@ -6,13 +6,13 @@ use crate::wait::{WaitCell, WaitRegistration, WaitSource};
 const IDLE: u8 = 0;
 const PENDING: u8 = 1;
 
-#[cfg(not(loom))]
+#[cfg(not(all(feature = "loom", loom)))]
 pub(crate) const LANES_PER_PAGE: usize = u64::BITS as usize;
-#[cfg(loom)]
+#[cfg(all(feature = "loom", loom))]
 pub(crate) const LANES_PER_PAGE: usize = 2;
-#[cfg(not(loom))]
+#[cfg(not(all(feature = "loom", loom)))]
 pub(crate) const PAGES_PER_GROUP: usize = u64::BITS as usize;
-#[cfg(loom)]
+#[cfg(all(feature = "loom", loom))]
 pub(crate) const PAGES_PER_GROUP: usize = 2;
 
 /// Top-level summary for 64 ready pages.
@@ -211,7 +211,7 @@ impl fmt::Debug for LaneSignal {
     }
 }
 
-#[cfg(all(test, target_arch = "x86_64", not(loom)))]
+#[cfg(all(test, target_arch = "x86_64", not(all(feature = "loom", loom))))]
 mod tests {
     use super::{LaneSignal, ReadyGroup, ReadyPage};
     use crate::compat::Arc;
@@ -248,7 +248,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, loom, target_pointer_width = "64"))]
+#[cfg(all(test, feature = "loom", loom, target_pointer_width = "64"))]
 mod loom_tests {
     use super::{LaneSignal, ReadyGroup, ReadyPage};
     use crate::compat::{Arc, AtomicBool, Ordering};

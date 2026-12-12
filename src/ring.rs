@@ -345,7 +345,7 @@ fn discard<T>(consumer: &mut yring::Consumer<T>) {
     // formerly full slot and succeed solely because the receiver is closing.
 }
 
-#[cfg(all(test, not(loom)))]
+#[cfg(all(test, not(all(feature = "loom", loom))))]
 mod tests {
     use crate::teardown::Coordinated;
     fn spsc<T>(
@@ -442,7 +442,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, loom, target_pointer_width = "64"))]
+#[cfg(all(test, feature = "loom", loom, target_pointer_width = "64"))]
 mod loom_tests {
     use crate::teardown::Coordinated;
     fn spsc<T>(

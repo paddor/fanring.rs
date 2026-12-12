@@ -7,7 +7,7 @@ cargo test --workspace --all-features
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 python3 -m unittest discover -s yring/scripts -p 'test_*.py'
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
-RUSTFLAGS="--cfg loom" cargo test -p fanring --features async --lib --test loom --test async_loom --test credit_loom --test lane_loom -- --test-threads=1
+RUSTFLAGS="--cfg loom" cargo test -p fanring --features async,loom --lib --test loom --test async_loom --test credit_loom --test lane_loom -- --test-threads=1
 cargo +nightly miri test -p fanring --all-features -- --test-threads=1
 MIRIFLAGS="-Zmiri-tree-borrows" \
   cargo +nightly miri test -p fanring --all-features -- --test-threads=1
@@ -26,7 +26,7 @@ yring Miri. Weekly checks also exercise fanring Miri in both aliasing modes
 and yring Miri with multiple seeds.
 
 ```sh
-RUSTFLAGS="--cfg loom" cargo test -p yring --features async --test loom --release -- --test-threads=1
+RUSTFLAGS="--cfg loom" cargo test -p yring --features async,loom --test loom --release -- --test-threads=1
 cargo +nightly miri test -p yring --features async
 MIRIFLAGS="-Zmiri-disable-isolation -Zmiri-many-seeds=0..16" \
   cargo +nightly miri test -p yring --features async

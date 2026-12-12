@@ -67,6 +67,8 @@ too_many_lines = "warn"
 [features]
 default = []
 async = ["dep:atomic-waker"]
+# Loom models only: takes effect together with RUSTFLAGS="--cfg loom".
+loom = ["dep:loom", "concurrent-queue/loom", "yring/loom"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -74,11 +76,11 @@ all-features = true
 [dependencies]
 atomic-waker = { version = "1.1", optional = true }
 arc-swap = "1.7"
-concurrent-queue = { version = "2.5", features = ["loom"] }
+concurrent-queue = "2.5"
 yring = { version = "0.3.23", path = "yring" }
 
-[target.'cfg(all(loom, target_pointer_width = "64"))'.dependencies]
-loom = "0.7"
+[target.'cfg(target_pointer_width = "64")'.dependencies]
+loom = { version = "0.7", optional = true }
 
 [dev-dependencies]
 futures-lite = "2"

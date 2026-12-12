@@ -1,4 +1,4 @@
-#![cfg(not(loom))]
+#![cfg(not(all(feature = "loom", loom)))]
 
 use fanring::mpsc::{RecvError, TryRecvError, TrySendError, channel};
 

@@ -76,9 +76,9 @@ fn requeue_new_page_after_acquiring_through_stale_topology() {
         check_new_page_requeue::<Coordinated>,
     ];
     for check in checks {
-        #[cfg(loom)]
+        #[cfg(all(feature = "loom", loom))]
         loom::model(check);
-        #[cfg(not(loom))]
+        #[cfg(not(all(feature = "loom", loom)))]
         check();
     }
 }
@@ -90,9 +90,9 @@ fn claim_new_page_work_through_stale_topology() {
         check_new_page_work_claim::<Coordinated>,
     ];
     for check in checks {
-        #[cfg(loom)]
+        #[cfg(all(feature = "loom", loom))]
         loom::model(check);
-        #[cfg(not(loom))]
+        #[cfg(not(all(feature = "loom", loom)))]
         check();
     }
 }

@@ -185,5 +185,5 @@ fn run<V, E: Blocking<V>>(
     }
 }
 
-#[cfg(all(test, not(loom)))]
+#[cfg(all(test, not(all(feature = "loom", loom))))]
 mod tests;

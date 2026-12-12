@@ -1,4 +1,4 @@
-#![cfg(all(feature = "async", loom, target_pointer_width = "64"))]
+#![cfg(all(feature = "async", feature = "loom", loom, target_pointer_width = "64"))]
 
 use loom::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;

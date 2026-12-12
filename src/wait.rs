@@ -285,10 +285,10 @@ impl Drop for MultiWaitRegistration<'_> {
     }
 }
 
-#[cfg(all(test, not(loom)))]
+#[cfg(all(test, not(all(feature = "loom", loom))))]
 mod tests;
 
-#[cfg(all(test, loom, target_pointer_width = "64"))]
+#[cfg(all(test, feature = "loom", loom, target_pointer_width = "64"))]
 mod loom_tests {
     use super::{MultiWaitCell, Park, WaitCell};
     use super::{NOTIFY_INCREMENT, WAITING};

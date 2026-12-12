@@ -11,9 +11,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::task::{Context, Poll};
 
-#[cfg(all(loom, target_pointer_width = "64"))]
+#[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 use crate::compat::AtomicWaker;
-#[cfg(not(all(loom, target_pointer_width = "64")))]
+#[cfg(not(all(feature = "loom", loom, target_pointer_width = "64")))]
 use atomic_waker::AtomicWaker;
 use futures_core::Stream;
 
@@ -69,8 +69,25 @@ unsafe impl<T: Send> Sync for AsyncConsumer<T> {}
 
 /// Create an async bounded SPSC ring with the given capacity (rounded up to
 /// next power of two).
+///
+/// # Panics
+///
+/// Panics if `capacity` is zero or above half the cursor range.
 pub fn async_spsc<T>(capacity: usize) -> (AsyncProducer<T>, AsyncConsumer<T>) {
-    let ring = Ring::new(capacity, capacity, 0);
+    async_spsc_growing(capacity, capacity)
+}
+
+/// Create an async bounded SPSC ring that starts with `initial` slots and
+/// grows to `capacity`, as [`spsc_growing`](crate::spsc_growing) does.
+///
+/// # Panics
+///
+/// Panics if `capacity` is zero or above half the cursor range.
+pub fn async_spsc_growing<T>(
+    initial: usize,
+    capacity: usize,
+) -> (AsyncProducer<T>, AsyncConsumer<T>) {
+    let ring = Ring::new(initial, capacity, 0);
     let (writer, reader) = ring.cursors();
     let released_head = reader.head;
     let ring = Arc::new(AsyncRing {
@@ -412,6 +429,23 @@ mod tests {
     // per-seed validation into a throughput test.
     fn miri_sized(n: u64) -> u64 {
         if cfg!(miri) { 2_048 } else { n }
+    }
+
+    #[test]
+    fn async_growing_ring_grows_to_capacity_in_order() {
+        let (mut p, mut c) = async_spsc_growing::<u32>(2, 16);
+        assert_eq!(p.capacity(), 16);
+        assert_eq!(p.ring.ring.segment_sizes(), [2]);
+
+        for value in 0..16 {
+            p.push(value).unwrap();
+        }
+        assert_eq!(p.push(16), Err(16));
+        assert_eq!(p.ring.ring.segment_sizes(), [2, 4, 8, 16]);
+        p.flush();
+
+        let drained: Vec<_> = std::iter::from_fn(|| c.prefetch_and_pop()).collect();
+        assert_eq!(drained, (0..16).collect::<Vec<_>>());
     }
 
     #[test]

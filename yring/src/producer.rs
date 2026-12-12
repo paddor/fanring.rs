@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::sync::OnceLock;
 
-#[cfg(not(all(loom, target_pointer_width = "64")))]
+#[cfg(not(all(feature = "loom", loom, target_pointer_width = "64")))]
 use crate::compat::UnsafeCellExt;
 use crate::compat::{Arc, Ordering, UnsafeCell};
 use crate::segment::WriteCursor;

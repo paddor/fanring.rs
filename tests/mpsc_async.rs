@@ -1,4 +1,4 @@
-#![cfg(all(feature = "async", not(loom)))]
+#![cfg(all(feature = "async", not(all(feature = "loom", loom))))]
 
 use std::future::Future;
 use std::pin::pin;

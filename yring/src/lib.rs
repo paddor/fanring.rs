@@ -20,10 +20,14 @@
 #[cfg(feature = "async")]
 mod r#async;
 #[cfg(feature = "async")]
-pub use r#async::{AsyncConsumer, AsyncProducer, async_spsc};
+pub use r#async::{AsyncConsumer, AsyncProducer, async_spsc, async_spsc_growing};
 
 #[cfg(not(target_has_atomic = "ptr"))]
 compile_error!("yring requires target_has_atomic = \"ptr\"");
+
+// The `loom` feature takes effect only together with `--cfg loom`.
+#[cfg(all(feature = "loom", not(loom), target_pointer_width = "64"))]
+use loom as _;
 
 mod compat;
 mod consumer;
@@ -96,7 +100,7 @@ fn endpoints<T>(ring: Ring<T>) -> (Producer<T>, Consumer<T>) {
     )
 }
 
-#[cfg(all(loom, target_pointer_width = "64"))]
+#[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 #[doc(hidden)]
 pub fn loom_spsc_growing_with_cursors<T>(
     initial: usize,
@@ -106,7 +110,7 @@ pub fn loom_spsc_growing_with_cursors<T>(
     endpoints(Ring::new(initial, capacity, cursor))
 }
 
-#[cfg(all(loom, target_pointer_width = "64"))]
+#[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
 #[doc(hidden)]
 pub fn loom_spsc_with_cursors<T>(capacity: usize, cursor: usize) -> (Producer<T>, Consumer<T>) {
     endpoints(Ring::new(capacity, capacity, cursor))
