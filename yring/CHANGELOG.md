@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.24] - 2026-12-12
+
 ### Added
 
 - `async_spsc_growing`: an async ring that starts small and grows to its
