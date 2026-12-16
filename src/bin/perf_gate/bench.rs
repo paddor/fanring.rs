@@ -172,7 +172,7 @@ fn yring_environment(request: &Request<'_>, dir: &Path) -> Vec<(&'static str, Os
     vec![
         (
             "YRING_BENCH_RESULTS",
-            dir.join("yring/comparison.jsonl").into_os_string(),
+            dir.join("yring").join("comparison.jsonl").into_os_string(),
         ),
         ("YRING_BENCH_CHANNELS", implementations.join(",").into()),
         ("YRING_BENCH_PAYLOADS", run.bench_payload().into()),

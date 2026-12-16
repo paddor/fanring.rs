@@ -303,10 +303,11 @@ fn yring_environment_names_its_result_file_and_payload() {
     };
     let env = environment(&request);
     assert_eq!(env.len(), 7);
-    assert_eq!(
-        env["YRING_BENCH_RESULTS"],
-        "/scratch/1/yring/comparison.jsonl"
-    );
+    // Native separators, so the expected path matches on Windows too.
+    let results = Path::new("/scratch/1")
+        .join("yring")
+        .join("comparison.jsonl");
+    assert_eq!(env["YRING_BENCH_RESULTS"], results.to_string_lossy());
     assert_eq!(
         env["YRING_BENCH_CHANNELS"],
         "yring (batch=1),yring (batch=64)"
