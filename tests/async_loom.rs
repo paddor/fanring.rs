@@ -108,3 +108,60 @@ fn poll_ready_publishes_a_full_batch_to_a_parked_receiver() {
     check::<fanring::teardown::Deferred>();
     check::<fanring::teardown::Coordinated>();
 }
+
+#[test]
+fn registration_after_a_ready_receive_cannot_lose_the_next_value() {
+    loom::model(|| {
+        let (mut tx, mut rx) = mpsc::channel(2);
+        let wakes = Arc::new(Wakes::default());
+        let waker = Waker::from(wakes.clone());
+        let mut cx = Context::from_waker(&waker);
+        assert!(rx.poll_recv(&mut cx).is_pending());
+        tx.try_send(1).unwrap();
+        assert_eq!(rx.poll_recv(&mut cx), Poll::Ready(Ok(1)));
+        let before = wakes.0.load(Ordering::Relaxed);
+        let sender = loom::thread::spawn(move || {
+            tx.try_send(2).unwrap();
+            tx
+        });
+        let result = rx.poll_recv(&mut cx);
+        let tx = sender.join().unwrap();
+        if result.is_pending() {
+            assert!(wakes.0.load(Ordering::Relaxed) > before);
+            assert_eq!(rx.poll_recv(&mut cx), Poll::Ready(Ok(2)));
+        } else {
+            assert_eq!(result, Poll::Ready(Ok(2)));
+        }
+        drop(tx);
+    });
+}
+
+#[test]
+fn registration_after_a_ready_send_cannot_lose_released_capacity() {
+    loom::model(|| {
+        let (mut tx, mut rx) = mpsc::channel(1);
+        tx.try_send(1).unwrap();
+        let wakes = Arc::new(Wakes::default());
+        let waker = Waker::from(wakes.clone());
+        let mut cx = Context::from_waker(&waker);
+        assert!(tx.poll_ready(&mut cx).is_pending());
+        assert_eq!(rx.try_recv(), Ok(1));
+        rx.release_consumed();
+        assert_eq!(tx.poll_ready(&mut cx), Poll::Ready(Ok(())));
+        tx.try_send(2).unwrap();
+        let before = wakes.0.load(Ordering::Relaxed);
+        let receiver = loom::thread::spawn(move || {
+            assert_eq!(rx.try_recv(), Ok(2));
+            rx.release_consumed();
+            rx
+        });
+        let result = tx.poll_ready(&mut cx);
+        let mut rx = receiver.join().unwrap();
+        if result.is_pending() {
+            assert!(wakes.0.load(Ordering::Relaxed) > before);
+        }
+        assert_eq!(tx.poll_ready(&mut cx), Poll::Ready(Ok(())));
+        tx.try_send(3).unwrap();
+        assert_eq!(rx.try_recv(), Ok(3));
+    });
+}

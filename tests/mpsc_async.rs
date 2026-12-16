@@ -271,3 +271,28 @@ fn poll_ready_publishes_a_full_batch() {
     check_poll_ready_publishes_a_full_batch::<fanring::teardown::Deferred>();
     check_poll_ready_publishes_a_full_batch::<Coordinated>();
 }
+
+#[test]
+fn async_receive_batches_slot_release_and_releases_before_waiting() {
+    let (mut tx, mut rx) = mpsc::channel(4);
+    for value in 0..4 {
+        tx.try_send(value).unwrap();
+    }
+    let waker = Waker::from(Arc::new(Wakes::default()));
+    let mut cx = Context::from_waker(&waker);
+
+    assert_eq!(rx.poll_recv(&mut cx), Poll::Ready(Ok(0)));
+    assert!(tx.is_full(), "a single receive released its slot");
+    rx.release_consumed();
+    tx.try_send(4).unwrap();
+
+    for expected in 1..5 {
+        assert_eq!(rx.poll_recv(&mut cx), Poll::Ready(Ok(expected)));
+    }
+    assert!(rx.poll_recv(&mut cx).is_pending());
+    for value in 5..9 {
+        tx.try_send(value).unwrap();
+    }
+    assert!(tx.is_full());
+    rx.cancel_recv_wait();
+}

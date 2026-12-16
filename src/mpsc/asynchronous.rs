@@ -5,7 +5,6 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 
 use crate::teardown::{Deferred, Teardown};
-use crate::wait::WaitCell;
 
 use super::receiver::{AdmitAll, ItemOnly, ReceiveOutput, WithLaneIds};
 use super::{LaneId, LaneReceiver, Receiver, RecvError, SendError, Sender, TryRecvError};
@@ -37,7 +36,8 @@ impl<T, P: Teardown> Sender<T, P> {
             self.flush_batch();
         }
         if !self.is_disconnected() && self.producer.is_full() {
-            self.signal.space_waiter.register_async(cx.waker());
+            self.space_wait
+                .register(&self.signal.space_waiter, cx.waker());
             if !self.is_disconnected() && self.producer.is_full() {
                 return Poll::Pending;
             }
@@ -52,7 +52,7 @@ impl<T, P: Teardown> Sender<T, P> {
 
     /// Remove the waker retained by a pending manual `poll_ready` call.
     pub fn cancel_send_wait(&mut self) {
-        self.signal.space_waiter.cancel_async();
+        self.space_wait.cancel(&self.signal.space_waiter);
     }
 }
 
@@ -96,16 +96,22 @@ impl<T, P: Teardown> Drop for SendFuture<'_, T, P> {
     }
 }
 
-struct Registration<'a>(&'a WaitCell);
+/// Cancels the receiver's waker registration when a receive future drops.
+struct CancelRecvWait<'a, T, P: Teardown>(&'a mut Receiver<T, P>);
 
-impl Drop for Registration<'_> {
+impl<T, P: Teardown> Drop for CancelRecvWait<'_, T, P> {
     fn drop(&mut self) {
-        self.0.cancel_async();
+        self.0.cancel_recv_wait();
     }
 }
 
 impl<T, P: Teardown> Receiver<T, P> {
-    /// Receive one value asynchronously, releasing its capacity before return.
+    /// Receive one value asynchronously.
+    ///
+    /// Consumed slots are released in batches, as with [`recv`](Self::recv),
+    /// and before waiting. Use [`release_consumed`](Self::release_consumed) or
+    /// [`recv_batch_into_async`](Self::recv_batch_into_async) to release them
+    /// immediately.
     ///
     /// Cancellation before completion consumes no value and removes the
     /// receiver's waker. Final disconnect is reported only after all rings drain.
@@ -114,15 +120,15 @@ impl<T, P: Teardown> Receiver<T, P> {
     }
 
     async fn recv_async_output<O: ReceiveOutput<T, P>>(&mut self) -> Result<O::Item, RecvError> {
-        let shared = self.shared.clone();
-        let _registration = Registration(&shared.data_waiter);
-        poll_fn(|cx| self.poll_recv_output::<O>(cx)).await
+        let guard = CancelRecvWait(self);
+        poll_fn(|cx| guard.0.poll_recv_output::<O>(cx)).await
     }
 
     /// Poll a receive, registering the channel's single receiver waker.
     ///
-    /// Releases consumed slots before returning or waiting. When abandoning
-    /// a manual poll, call [`cancel_recv_wait`](Self::cancel_recv_wait).
+    /// Releases consumed slots in batches and before waiting, as
+    /// [`recv_async`](Self::recv_async) does. When abandoning a manual poll,
+    /// call [`cancel_recv_wait`](Self::cancel_recv_wait).
     pub fn poll_recv(&mut self, cx: &mut Context<'_>) -> Poll<Result<T, RecvError>> {
         self.poll_recv_output::<ItemOnly>(cx)
     }
@@ -133,17 +139,20 @@ impl<T, P: Teardown> Receiver<T, P> {
     ) -> Poll<Result<O::Item, RecvError>> {
         let mut result = self.try_recv_output::<O>();
         if matches!(result, Err(TryRecvError::Empty)) {
+            // Senders waiting for capacity must see every consumed slot
+            // before this receiver waits for them.
             self.release_consumed();
-            self.shared.data_waiter.register_async(cx.waker());
+            self.data_wait
+                .register(&self.shared.data_waiter, cx.waker());
             result = self.try_recv_output::<O>();
         }
-        self.release_consumed();
         match result {
             Ok(value) => {
                 self.cancel_recv_wait();
                 Poll::Ready(Ok(value))
             }
             Err(TryRecvError::Disconnected) => {
+                self.release_consumed();
                 self.cancel_recv_wait();
                 Poll::Ready(Err(RecvError))
             }
@@ -153,7 +162,7 @@ impl<T, P: Teardown> Receiver<T, P> {
 
     /// Remove the waker retained by a pending manual `poll_recv` call.
     pub fn cancel_recv_wait(&mut self) {
-        self.shared.data_waiter.cancel_async();
+        self.data_wait.cancel(&self.shared.data_waiter);
     }
 
     /// Append at most `limit` values, waiting only for the first value.

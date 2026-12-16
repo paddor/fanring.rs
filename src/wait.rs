@@ -6,13 +6,16 @@ use crate::compat::{
 };
 
 const WAITING: usize = 1;
-const NOTIFY_INCREMENT: usize = 2;
+/// An async waker may be registered on a [`WaitCell`].
+#[cfg(feature = "async")]
+const ASYNC_WAITING: usize = 2;
+const NOTIFY_INCREMENT: usize = 4;
 
 /// Single-waiter condition cell.
 ///
-/// The low state bit records a registered waiter. Higher bits form a
-/// notification generation. Clearing a registration preserves notifications
-/// that raced with wakeup handling.
+/// The low state bit records a registered blocking waiter, the next bit an
+/// async one. Higher bits form a notification generation. Clearing a
+/// registration preserves notifications that raced with wakeup handling.
 ///
 /// A registration snapshots the generation. The caller rechecks its
 /// condition without holding the condition mutex; `wait` compares the
@@ -53,8 +56,13 @@ impl WaitCell {
     #[inline]
     pub(crate) fn notify(&self) {
         let previous = self.state.fetch_add(NOTIFY_INCREMENT, Ordering::AcqRel);
+        // A registration ordered before this RMW set ASYNC_WAITING in the
+        // value read here. A later one reads this RMW, so its recheck sees
+        // what the notifier published.
         #[cfg(feature = "async")]
-        self.waker.wake();
+        if previous & ASYNC_WAITING != 0 {
+            self.waker.wake();
+        }
         if previous & WAITING != 0 {
             self.notify_waiter();
         }
@@ -72,16 +80,48 @@ impl WaitCell {
     }
 
     #[cfg(feature = "async")]
-    pub(crate) fn register_async(&self, waker: &std::task::Waker) {
+    fn register_async(&self, waker: &std::task::Waker) {
         self.waker.register(waker);
-        // Pair with notify even when its wake preceded registration. The
-        // caller rechecks the queue after acquiring that publication.
-        self.state.fetch_add(0, Ordering::AcqRel);
+        // AcqRel: a notify ordered after this RMW reads ASYNC_WAITING and
+        // finds the waker. One ordered before it published what the
+        // caller's recheck then sees.
+        self.state.fetch_or(ASYNC_WAITING, Ordering::AcqRel);
     }
 
     #[cfg(feature = "async")]
-    pub(crate) fn cancel_async(&self) {
+    fn cancel_async(&self) {
+        // Relaxed: clearing only skips wakes this waiter no longer needs.
+        // A notify that read the bit first may still wake; take races it
+        // safely inside AtomicWaker.
+        self.state.fetch_and(!ASYNC_WAITING, Ordering::Relaxed);
         self.waker.take();
+    }
+}
+
+/// One endpoint's async waker registration on a [`WaitCell`].
+///
+/// Each cell has a single async waiter, the endpoint that owns this value.
+/// It remembers whether it may have registered, so a poll that completes
+/// without waiting never writes the cell that notifiers share.
+#[cfg(feature = "async")]
+#[derive(Debug, Default)]
+pub(crate) struct AsyncWait {
+    registered: bool,
+}
+
+#[cfg(feature = "async")]
+impl AsyncWait {
+    /// Register `waker` on `cell`. Recheck the condition afterwards.
+    pub(crate) fn register(&mut self, cell: &WaitCell, waker: &std::task::Waker) {
+        cell.register_async(waker);
+        self.registered = true;
+    }
+
+    /// Remove the waker this endpoint registered on `cell`, if any.
+    pub(crate) fn cancel(&mut self, cell: &WaitCell) {
+        if std::mem::take(&mut self.registered) {
+            cell.cancel_async();
+        }
     }
 }
 
@@ -316,6 +356,41 @@ mod loom_tests {
             ready.store(true, Ordering::Release);
             cell.notify();
             waiter.join().unwrap();
+        });
+    }
+
+    #[cfg(feature = "async")]
+    #[test]
+    fn async_notify_racing_registration_cannot_be_lost() {
+        use super::AsyncWait;
+        use std::task::{Wake, Waker};
+
+        struct Wakes(crate::compat::AtomicUsize);
+
+        impl Wake for Wakes {
+            fn wake(self: std::sync::Arc<Self>) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        loom::model(|| {
+            let cell = Arc::new(WaitCell::new());
+            let ready = Arc::new(AtomicBool::new(false));
+            let notifier_cell = cell.clone();
+            let notifier_ready = ready.clone();
+            let notifier = loom::thread::spawn(move || {
+                notifier_ready.store(true, Ordering::Release);
+                notifier_cell.notify();
+            });
+
+            let wakes = std::sync::Arc::new(Wakes(crate::compat::AtomicUsize::new(0)));
+            let waker = Waker::from(wakes.clone());
+            let mut wait = AsyncWait::default();
+            wait.register(&cell, &waker);
+            let saw_ready = ready.load(Ordering::Acquire);
+            notifier.join().unwrap();
+            assert!(saw_ready || wakes.0.load(Ordering::Relaxed) > 0);
+            wait.cancel(&cell);
         });
     }
 

@@ -74,9 +74,11 @@ only the tagged view constructs source IDs.
 
 Consumed slots are published in batches independently of lane rotation. Empty
 lane handling publishes partial batches. `release_consumed()` explicitly
-publishes consumed capacity across lanes. Bulk and async receives do so before
-returning. Pausing publishes the lane's partial batch. Pausing and resuming do
-not free unread slots.
+publishes consumed capacity across lanes. Bulk receives, blocking or async,
+do so before returning. Single-value receives, blocking or async, publish
+full batches as they fill and partial batches before they wait. Pausing
+publishes the lane's partial batch. Pausing and resuming do not free unread
+slots.
 
 ## MPMC work distribution
 

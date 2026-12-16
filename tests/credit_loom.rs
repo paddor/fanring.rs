@@ -394,16 +394,16 @@ macro_rules! credit_models {
                 }
 
                 #[test]
-                fn single_async_receive_keeps_immediate_credit_contract() {
+                fn single_async_receives_release_credit_when_a_batch_fills() {
                     model(|| {
                         let (mut tx, mut rx) = full::<$policy>();
                         let (wakes, sender_waker) = waker();
                         let (_, receiver_waker) = waker();
                         let receiver = thread::spawn(move || {
-                            assert_eq!(
-                                rx.poll_recv(&mut Context::from_waker(&receiver_waker)),
-                                Poll::Ready(Ok(0))
-                            );
+                            let mut cx = Context::from_waker(&receiver_waker);
+                            // Loom builds release in batches of two.
+                            assert_eq!(rx.poll_recv(&mut cx), Poll::Ready(Ok(0)));
+                            assert_eq!(rx.poll_recv(&mut cx), Poll::Ready(Ok(1)));
                             rx
                         });
                         let result = tx.poll_ready(&mut Context::from_waker(&sender_waker));
@@ -412,6 +412,7 @@ macro_rules! credit_models {
                             assert!(wakes.count() > 0);
                         }
                         tx.try_send(4).unwrap();
+                        tx.try_send(5).unwrap();
                         assert!(tx.is_full());
                         drop(rx);
                     });
