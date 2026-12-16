@@ -56,6 +56,15 @@ fn gate() -> Result<bool, String> {
         cells.iter().for_each(|cell| println!("{}", cell.name));
         return Ok(true);
     }
+    // A cell without a threshold would pass unchecked, so a new cell would
+    // go unnoticed until someone measured it.
+    let missing = thresholds.missing(&cells);
+    if !options.measure_only && !missing.is_empty() {
+        return Err(format!(
+            ".perf_hw has no threshold for {}; add them or pass --measure-only",
+            missing.join(", ")
+        ));
+    }
 
     let sampling = if smoke {
         Sampling::SMOKE

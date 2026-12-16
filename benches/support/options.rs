@@ -6,6 +6,8 @@ use std::time::Duration;
 pub(crate) enum Mode {
     Try,
     Blocking,
+    /// Awaited sends and receives, each driven to completion by `block_on`.
+    Async,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,10 +24,32 @@ pub(crate) struct Filter {
 
 impl Mode {
     pub(crate) fn from_env() -> Self {
-        match std::env::var("FANRING_BENCH_MODE").as_deref() {
-            Ok("blocking") => Self::Blocking,
-            Ok("try") | Err(_) => Self::Try,
-            Ok(value) => panic!("invalid benchmark mode {value:?}; expected try or blocking"),
+        Self::parse(std::env::var("FANRING_BENCH_MODE").ok().as_deref())
+    }
+
+    /// Mode named by `value`, or `Try` when unset.
+    ///
+    /// # Panics
+    ///
+    /// Panics on an unknown mode name.
+    pub(crate) fn parse(value: Option<&str>) -> Self {
+        match value {
+            Some("blocking") => Self::Blocking,
+            Some("async") => Self::Async,
+            Some("try") | None => Self::Try,
+            Some(value) => {
+                panic!("invalid benchmark mode {value:?}; expected try, blocking or async")
+            }
+        }
+    }
+
+    /// Whether `implementation` runs in this mode. concurrent-queue cannot
+    /// block, and only fanring has async adapters.
+    pub(crate) fn supports(self, implementation: &str) -> bool {
+        match self {
+            Self::Try => true,
+            Self::Blocking => implementation != "concurrent-queue",
+            Self::Async => implementation.starts_with("fanring"),
         }
     }
 
@@ -33,6 +57,7 @@ impl Mode {
         match self {
             Self::Try => "try",
             Self::Blocking => "blocking",
+            Self::Async => "async",
         }
     }
 }

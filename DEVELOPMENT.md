@@ -116,6 +116,7 @@ the version through trusted publishing.
 ```sh
 cargo bench -p fanring --bench fanring_comparison
 FANRING_BENCH_MODE=blocking cargo bench -p fanring --bench fanring_comparison
+FANRING_BENCH_MODE=async cargo bench -p fanring --features async --bench fanring_comparison
 cargo bench -p fanring --bench fanring_mpmc
 FANRING_BENCH_MODE=blocking cargo bench -p fanring --bench fanring_mpmc
 cargo bench -p fanring --bench fanring_wake_latency
@@ -150,6 +151,11 @@ full toward half capacity. Producers report actual full events. Consumers drain
 half of nominal capacity, then wait until every producer has observed a full
 queue again. This adds no shared atomic operation per item. Blocking mode does
 not support this profile because blocking sends do not expose full events.
+
+`FANRING_BENCH_MODE=async` runs only fanring, in the MPSC comparison. Each
+thread drives `send_async` or `recv_async` to completion with
+`futures_lite::future::block_on`, so it measures the futures and waker
+registration without an executor. It needs the `async` feature.
 
 Implementations rotate order between samples. Shutdown and queue draining are
 included in elapsed time. Every run asserts that sent and received counts
@@ -262,7 +268,8 @@ cargo run --example fanring-chart -- --mpmc --results-dir target/saturated-resul
 ### Perf gate
 
 The local perf gate measures fanring MPSC and MPMC throughput at 2 to 8
-producers under both teardown policies, fanring wake latency, and yring SPSC
+producers under both teardown policies, including MPSC `send_async` and
+`recv_async`, fanring wake latency, and yring SPSC
 throughput with per-item and batch-64 flushes. It checks each cell against
 machine thresholds:
 
@@ -285,8 +292,9 @@ for cargo, rustc and test processes in this repository to exit, then
 `FANRING_PERF_QUIESCE_SECS` (default 10) more.
 
 Thresholds live in the ignored `.perf_hw` in the repository root. Keys are
-the names `--list` prints. `_items_s` keys are minimums, `_us` keys maximums,
-and cells without a key are only printed:
+the names `--list` prints. `_items_s` keys are minimums and `_us` keys
+maximums. The gate fails before measuring when a selected cell has no key,
+so a new cell cannot pass unchecked; `--measure-only` skips this check:
 
 ```text
 [mpsc_try]
@@ -296,8 +304,8 @@ deferred_u64_4p_items_s=205000000
 mpsc_recv_p50_us=10.8
 ```
 
-Without `.perf_hw`, a smaller smoke gate checks MPSC and SPSC u64 throughput
-against 1M items/s and wake latency against 1 ms.
+Without `.perf_hw`, a smaller smoke gate checks MPSC (try, blocking and
+async) and SPSC u64 throughput against 1M items/s and wake latency against 1 ms.
 
 ## Charts
 

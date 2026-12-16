@@ -27,12 +27,17 @@ impl Thresholds {
     /// Reads `path`, or falls back to the smoke thresholds when it is absent.
     pub(crate) fn read(path: &Path) -> Result<Self, String> {
         match std::fs::read_to_string(path) {
-            Ok(contents) => Ok(Self {
-                source: Source::Hardware,
-                values: parse(&contents),
-            }),
+            Ok(contents) => Ok(Self::hardware(&contents)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::smoke()),
             Err(error) => Err(format!("cannot read {}: {error}", path.display())),
+        }
+    }
+
+    /// Thresholds from the contents of a `.perf_hw` file.
+    pub(crate) fn hardware(contents: &str) -> Self {
+        Self {
+            source: Source::Hardware,
+            values: parse(contents),
         }
     }
 
@@ -56,6 +61,15 @@ impl Thresholds {
 
     pub(crate) fn get(&self, name: &str) -> Option<f64> {
         self.values.get(name).copied()
+    }
+
+    /// Names of `cells` without a threshold, in order.
+    pub(crate) fn missing<'a>(&self, cells: &'a [Cell]) -> Vec<&'a str> {
+        cells
+            .iter()
+            .map(|cell| cell.name.as_str())
+            .filter(|name| !self.values.contains_key(*name))
+            .collect()
     }
 }
 

@@ -13,6 +13,8 @@ mod saturation;
 #[cfg(test)]
 mod tests;
 
+#[cfg(feature = "async")]
+pub(crate) use adapters::{AsyncReceiver, AsyncSender};
 pub(crate) use adapters::{
     BenchReceiver, BenchSender, ConcurrentReceiver, ConcurrentSender, RecvAttempt, SendAttempt,
     clones,

@@ -21,6 +21,8 @@ fn cell_names_are_unique_threshold_keys() {
     assert_eq!(names.len(), cells.len());
     assert!(names.contains("mpsc_try.deferred_u64_4p_items_s"));
     assert!(names.contains("mpsc_blocking.coordinated_bytes256_4p_items_s"));
+    assert!(names.contains("mpsc_async.deferred_u64_2p_items_s"));
+    assert!(names.contains("mpsc_async.coordinated_u64_4p_items_s"));
     assert!(names.contains("mpmc_blocking.coordinated_u64_4p2c_items_s"));
     assert!(names.contains("wake.mpmc_send_p50_us"));
     assert!(names.contains("yring.bytes128_batch64_items_s"));
@@ -50,7 +52,7 @@ fn case_selects_cells_by_name_prefix() {
 fn both_policies_of_a_configuration_share_one_run() {
     let cells = cells::cells(false);
     let groups = cells::by_run(&cells);
-    assert_eq!(groups.len(), 15);
+    assert_eq!(groups.len(), 17);
     for (run, group) in &groups {
         assert!(group.iter().all(|cell| cell.run == *run));
     }
@@ -76,13 +78,14 @@ fn both_policies_of_a_configuration_share_one_run() {
 }
 
 #[test]
-fn smoke_gate_covers_both_crates() {
+fn smoke_gate_covers_both_crates_and_async_receives() {
     let names: Vec<String> = cells::cells(true)
         .into_iter()
         .map(|cell| cell.name)
         .collect();
     let has = |name: &str| names.iter().any(|known| known == name);
     assert!(has("mpsc_try.deferred_u64_4p_items_s"));
+    assert!(has("mpsc_async.deferred_u64_4p_items_s"));
     assert!(has("wake.mpsc_recv_p50_us"));
     assert!(has("yring.u64_batch1_items_s"));
     assert!(!has("yring.bytes64_batch1_items_s"));
@@ -137,6 +140,19 @@ fn missing_threshold_file_selects_smoke_thresholds() {
     );
     assert_eq!(thresholds.get("wake.mpsc_recv_p50_us"), Some(1_000.0));
     assert_eq!(thresholds.get("mpsc_try.deferred_u64_8p_items_s"), None);
+}
+
+#[test]
+fn hardware_thresholds_report_cells_they_lack() {
+    let thresholds = Thresholds::hardware(
+        "[mpsc_try]\ndeferred_u64_4p_items_s=1\n[mpsc_async]\ndeferred_u64_2p_items_s=1\n",
+    );
+    let cells = cells::select(cells::cells(false), Some("mpsc_async.deferred"));
+    assert_eq!(
+        thresholds.missing(&cells),
+        ["mpsc_async.deferred_u64_4p_items_s"]
+    );
+    assert!(Thresholds::smoke().missing(&cells::cells(true)).is_empty());
 }
 
 #[test]
@@ -211,6 +227,12 @@ fn mpsc_and_wake_environments_leave_out_other_settings() {
     let env = environment(&mpsc);
     assert_eq!(env["FANRING_BENCH_MODE"], "blocking");
     assert!(!env.contains_key("FANRING_BENCH_CONSUMERS"));
+    let r#async = Request {
+        run: cell("mpsc_async.deferred_u64_4p_items_s").run,
+        implementations: &["fanring"],
+        sampling: Sampling::SMOKE,
+    };
+    assert_eq!(environment(&r#async)["FANRING_BENCH_MODE"], "async");
     let wake = Request {
         run: cell("wake.mpsc_recv_p50_us").run,
         implementations: &["fanring", "fanring-mpmc"],

@@ -93,6 +93,10 @@ fn main() {
         mode == Mode::Try || profile == Profile::Uncontrolled,
         "saturated profile requires nonblocking mode"
     );
+    assert!(
+        mode != Mode::Async || cfg!(feature = "async"),
+        "async mode requires the async feature"
+    );
     let context = RunContext::from_env();
 
     println!(
@@ -236,35 +240,24 @@ fn implementations<T>(impl_filter: &Filter, mode: Mode) -> Vec<(&'static str, Be
 where
     T: Copy + Default + Send + Sync + 'static,
 {
-    let mut implementations: Vec<(&'static str, BenchFn<T>)> = Vec::new();
-    if impl_filter.matches("fanring") {
-        implementations.push(("fanring", bench_fanring::<T, fanring::teardown::Deferred>));
-    }
-    if impl_filter.matches("fanring-coordinated") {
-        implementations.push((
+    let all: [(&'static str, BenchFn<T>); 8] = [
+        ("fanring", bench_fanring::<T, fanring::teardown::Deferred>),
+        (
             "fanring-coordinated",
             bench_fanring::<T, fanring::teardown::Coordinated>,
-        ));
-    }
-    if impl_filter.matches("crossbeam-channel") {
-        implementations.push(("crossbeam-channel", bench_crossbeam_channel::<T>));
-    }
-    if impl_filter.matches("crossfire") {
-        implementations.push(("crossfire", bench_crossfire::<T>));
-    }
-    if impl_filter.matches("flume") {
-        implementations.push(("flume", bench_flume::<T>));
-    }
-    if impl_filter.matches("kanal") {
-        implementations.push(("kanal", bench_kanal::<T>));
-    }
-    if mode == Mode::Try && impl_filter.matches("concurrent-queue") {
-        implementations.push(("concurrent-queue", bench_concurrent_queue::<T>));
-    }
-    if impl_filter.matches("thingbuf") {
-        implementations.push(("thingbuf", bench_thingbuf::<T>));
-    }
-    implementations
+        ),
+        ("crossbeam-channel", bench_crossbeam_channel::<T>),
+        ("crossfire", bench_crossfire::<T>),
+        ("flume", bench_flume::<T>),
+        ("kanal", bench_kanal::<T>),
+        ("concurrent-queue", bench_concurrent_queue::<T>),
+        ("thingbuf", bench_thingbuf::<T>),
+    ];
+    all.into_iter()
+        .filter(|(implementation, _)| {
+            mode.supports(implementation) && impl_filter.matches(implementation)
+        })
+        .collect()
 }
 
 fn print_medians<T>(implementations: &[(&'static str, BenchFn<T>)], rows: &[Row]) {
@@ -334,17 +327,5 @@ impl Config {
 }
 
 fn selected_implementation_count(filter: &Filter, mode: Mode) -> usize {
-    [
-        ("fanring", true),
-        ("fanring-coordinated", true),
-        ("crossbeam-channel", true),
-        ("crossfire", true),
-        ("flume", true),
-        ("kanal", true),
-        ("concurrent-queue", mode == Mode::Try),
-        ("thingbuf", true),
-    ]
-    .into_iter()
-    .filter(|(implementation, supported)| *supported && filter.matches(implementation))
-    .count()
+    implementations::<u64>(filter, mode).len()
 }

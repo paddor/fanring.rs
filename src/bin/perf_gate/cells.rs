@@ -28,6 +28,8 @@ impl Bench {
 pub(crate) enum Mode {
     Try,
     Blocking,
+    /// `send_async` and `recv_async`, MPSC only.
+    Async,
 }
 
 impl Mode {
@@ -35,6 +37,7 @@ impl Mode {
         match self {
             Self::Try => "try",
             Self::Blocking => "blocking",
+            Self::Async => "async",
         }
     }
 }
@@ -148,7 +151,7 @@ const WAKE: Run = Run {
 
 /// Full gate. One-producer cells are left out: they swing by up to 30%
 /// between runs of the same binary.
-const THROUGHPUT: [Run; 10] = [
+const THROUGHPUT: [Run; 12] = [
     mpsc(Mode::Try, "u64", 4),
     mpsc(Mode::Try, "u64", 8),
     mpsc(Mode::Try, "bytes64", 4),
@@ -157,12 +160,18 @@ const THROUGHPUT: [Run; 10] = [
     mpsc(Mode::Blocking, "u64", 4),
     mpsc(Mode::Blocking, "bytes64", 4),
     mpsc(Mode::Blocking, "bytes256", 4),
+    mpsc(Mode::Async, "u64", 2),
+    mpsc(Mode::Async, "u64", 4),
     mpmc(Mode::Try, "u64", 4, 2),
     mpmc(Mode::Blocking, "u64", 4, 2),
 ];
 
 /// Smoke gate, run without `.perf_hw`.
-const SMOKE_THROUGHPUT: [Run; 2] = [mpsc(Mode::Try, "u64", 4), mpsc(Mode::Blocking, "u64", 4)];
+const SMOKE_THROUGHPUT: [Run; 3] = [
+    mpsc(Mode::Try, "u64", 4),
+    mpsc(Mode::Blocking, "u64", 4),
+    mpsc(Mode::Async, "u64", 4),
+];
 
 /// Threshold name and bench labels (MPSC, MPMC) of each teardown policy.
 const POLICIES: [(&str, &str, &str); 2] = [
