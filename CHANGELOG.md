@@ -4,6 +4,17 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- MPSC `recv_async` and `poll_recv` release consumed slots in batches, as
+  `recv` does, and before they wait. Before, they released after every value,
+  so producers waiting on full lanes were woken once per received value. Call
+  `release_consumed` or use `recv_batch_into_async` when a sender must see
+  freed slots at once.
+- MPSC async sends and receives that complete without waiting leave the
+  shared waker cell alone, and notifications wake an async waiter only when
+  one is registered.
+
 ## [0.3.15] - 2026-12-12
 
 ### Changed

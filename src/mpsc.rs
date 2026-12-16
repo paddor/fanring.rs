@@ -186,6 +186,8 @@ fn build_channel<T, P: Teardown>(capacity_per_sender: usize) -> (Sender<T, P>, R
             key,
             signal: signal.clone(),
             wait_strategy: WaitStrategy::default(),
+            #[cfg(feature = "async")]
+            space_wait: crate::wait::AsyncWait::default(),
         },
         Receiver {
             shared,
@@ -200,6 +202,8 @@ fn build_channel<T, P: Teardown>(capacity_per_sender: usize) -> (Sender<T, P>, R
             fast_slot: 0,
             capacity_per_sender: capacity_per_sender.next_power_of_two(),
             wait_strategy: WaitStrategy::default(),
+            #[cfg(feature = "async")]
+            data_wait: crate::wait::AsyncWait::default(),
         },
     )
 }

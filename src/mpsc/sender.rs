@@ -24,6 +24,8 @@ pub struct Sender<T, P: Teardown = Deferred> {
     pub(super) key: LaneKey,
     pub(super) signal: Arc<LaneSignal>,
     pub(super) wait_strategy: WaitStrategy,
+    #[cfg(feature = "async")]
+    pub(super) space_wait: crate::wait::AsyncWait,
 }
 
 impl<T, P: Teardown> Sender<T, P> {
@@ -123,6 +125,8 @@ impl<T, P: Teardown> Sender<T, P> {
             key,
             signal,
             wait_strategy: self.wait_strategy,
+            #[cfg(feature = "async")]
+            space_wait: crate::wait::AsyncWait::default(),
         })
     }
 

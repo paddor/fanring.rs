@@ -9,36 +9,44 @@ Linux VM on a 2018 Mac Mini, 6 cores, performance governor, turbo off, all worke
 <text x="22" y="190" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold" transform="rotate(270, 22, 190)">
 million items/s
 </text>
-<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,233 830,233 "/>
-<text x="62" y="233" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,268 830,268 "/>
+<text x="62" y="268" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+50
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,217 830,217 "/>
+<text x="62" y="217" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
 100
 </text>
-<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,148 830,148 "/>
-<text x="62" y="148" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,167 830,167 "/>
+<text x="62" y="167" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+150
+</text>
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,116 830,116 "/>
+<text x="62" y="116" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
 200
 </text>
-<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,62 830,62 "/>
-<text x="62" y="62" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
-300
+<polyline fill="none" opacity="1" stroke="#21262D" stroke-width="1" points="70,66 830,66 "/>
+<text x="62" y="66" dy="0.5ex" text-anchor="end" font-family="sans-serif" font-size="8.870967741935484" opacity="1" fill="#7D8590">
+250
 </text>
 <polyline fill="none" opacity="1" stroke="#30363D" stroke-width="2" points="70,318 830,318 "/>
 <rect x="77" y="95" width="44" height="223" opacity="1" fill="#F87171" stroke="none"/>
-<rect x="123" y="209" width="44" height="109" opacity="1" fill="#C94B4B" stroke="none"/>
-<rect x="169" y="299" width="44" height="19" opacity="1" fill="#60A5FA" stroke="none"/>
-<rect x="215" y="294" width="44" height="24" opacity="1" fill="#22D3EE" stroke="none"/>
-<rect x="261" y="311" width="44" height="7" opacity="1" fill="#4ADE80" stroke="none"/>
-<rect x="307" y="312" width="44" height="6" opacity="1" fill="#A78BFA" stroke="none"/>
-<rect x="353" y="314" width="44" height="4" opacity="1" fill="#F472B6" stroke="none"/>
-<rect x="399" y="299" width="44" height="19" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="123" y="196" width="44" height="122" opacity="1" fill="#C94B4B" stroke="none"/>
+<rect x="169" y="301" width="44" height="17" opacity="1" fill="#60A5FA" stroke="none"/>
+<rect x="215" y="289" width="44" height="29" opacity="1" fill="#22D3EE" stroke="none"/>
+<rect x="261" y="309" width="44" height="9" opacity="1" fill="#4ADE80" stroke="none"/>
+<rect x="307" y="310" width="44" height="8" opacity="1" fill="#A78BFA" stroke="none"/>
+<rect x="353" y="313" width="44" height="5" opacity="1" fill="#F472B6" stroke="none"/>
+<rect x="399" y="296" width="44" height="22" opacity="1" fill="#F59E0B" stroke="none"/>
 <text x="260" y="338" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold">
 MPSC: 4 producers
 </text>
-<rect x="503" y="206" width="44" height="112" opacity="1" fill="#F87171" stroke="none"/>
-<rect x="549" y="241" width="44" height="77" opacity="1" fill="#C94B4B" stroke="none"/>
-<rect x="595" y="300" width="44" height="18" opacity="1" fill="#60A5FA" stroke="none"/>
-<rect x="641" y="288" width="44" height="30" opacity="1" fill="#22D3EE" stroke="none"/>
+<rect x="503" y="196" width="44" height="122" opacity="1" fill="#F87171" stroke="none"/>
+<rect x="549" y="221" width="44" height="97" opacity="1" fill="#C94B4B" stroke="none"/>
+<rect x="595" y="290" width="44" height="28" opacity="1" fill="#60A5FA" stroke="none"/>
+<rect x="641" y="281" width="44" height="37" opacity="1" fill="#22D3EE" stroke="none"/>
 <rect x="687" y="312" width="44" height="6" opacity="1" fill="#F472B6" stroke="none"/>
-<rect x="733" y="291" width="44" height="27" opacity="1" fill="#F59E0B" stroke="none"/>
+<rect x="733" y="285" width="44" height="33" opacity="1" fill="#F59E0B" stroke="none"/>
 <text x="640" y="338" dy="0.5ex" text-anchor="middle" font-family="sans-serif" font-size="9.67741935483871" opacity="1" fill="#E6EDF3" font-weight="bold">
 MPMC: 4 producers / 4 consumers
 </text>

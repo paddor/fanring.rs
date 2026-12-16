@@ -66,6 +66,9 @@ pub struct Receiver<T, P: Teardown = Deferred> {
     pub(super) fast_slot: usize,
     pub(super) capacity_per_sender: usize,
     pub(super) wait_strategy: WaitStrategy,
+    /// Async registration on the channel data cell.
+    #[cfg(feature = "async")]
+    pub(super) data_wait: crate::wait::AsyncWait,
 }
 
 impl<T, P: Teardown> Receiver<T, P> {
