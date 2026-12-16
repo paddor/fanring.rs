@@ -90,6 +90,7 @@ fn main() {
         mode == Mode::Try || profile == Profile::Uncontrolled,
         "saturated profile requires nonblocking mode"
     );
+    assert!(mode != Mode::Async, "async mode is MPSC-only");
     let context = RunContext::from_env();
 
     println!(

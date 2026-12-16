@@ -343,6 +343,7 @@ where
             while !stop.load(Ordering::Relaxed) {
                 let attempt = match mode {
                     Mode::Try => sender.try_send(value),
+                    Mode::Async => unreachable!("async mode is rejected in main"),
                     Mode::Blocking => {
                         if sender.send(value) {
                             SendAttempt::Sent
@@ -384,6 +385,7 @@ where
             loop {
                 let attempt = match mode {
                     Mode::Try => receiver.try_recv(),
+                    Mode::Async => unreachable!("async mode is rejected in main"),
                     Mode::Blocking => receiver
                         .recv()
                         .map_or(RecvAttempt::Disconnected, RecvAttempt::Item),

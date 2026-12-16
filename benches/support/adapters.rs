@@ -342,3 +342,41 @@ impl<T: Clone + Default + Send + Sync + 'static> BenchReceiver<T>
         thingbuf::mpsc::blocking::Receiver::recv(self)
     }
 }
+
+/// Drives fanring's `send_async` to completion on the calling thread.
+#[cfg(feature = "async")]
+pub(crate) struct AsyncSender<S>(pub(crate) S);
+
+/// Drives fanring's `recv_async` to completion on the calling thread.
+#[cfg(feature = "async")]
+pub(crate) struct AsyncReceiver<R>(pub(crate) R);
+
+#[cfg(feature = "async")]
+impl<T: Send + 'static, P: fanring::teardown::Teardown> BenchSender<T>
+    for AsyncSender<fanring::mpsc::Sender<T, P>>
+{
+    #[inline(always)]
+    fn try_send(&mut self, value: T) -> SendAttempt {
+        BenchSender::try_send(&mut self.0, value)
+    }
+
+    #[inline(always)]
+    fn send(&mut self, value: T) -> bool {
+        futures_lite::future::block_on(self.0.send_async(value)).is_ok()
+    }
+}
+
+#[cfg(feature = "async")]
+impl<T: Send + 'static, P: fanring::teardown::Teardown> BenchReceiver<T>
+    for AsyncReceiver<fanring::mpsc::Receiver<T, P>>
+{
+    #[inline(always)]
+    fn try_recv(&mut self) -> RecvAttempt<T> {
+        BenchReceiver::try_recv(&mut self.0)
+    }
+
+    #[inline(always)]
+    fn recv(&mut self) -> Option<T> {
+        futures_lite::future::block_on(self.0.recv_async()).ok()
+    }
+}

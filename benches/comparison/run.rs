@@ -7,6 +7,8 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Instant;
 
+#[cfg(feature = "async")]
+use crate::support::{AsyncReceiver, AsyncSender};
 use crate::support::{
     BenchReceiver, BenchSender, ConcurrentReceiver, ConcurrentSender, Mode, Outcome, Profile,
     RecvAttempt, Saturation, SendAttempt, clones,
@@ -30,6 +32,11 @@ where
     for _ in 1..config.producers {
         let tx = senders[0].try_clone().expect("fanring sender slot");
         senders.push(tx);
+    }
+    #[cfg(feature = "async")]
+    if case.mode == Mode::Async {
+        let senders = senders.into_iter().map(AsyncSender).collect();
+        return run_channel(case, senders, AsyncReceiver(rx));
     }
     run_channel(case, senders, rx)
 }
@@ -243,7 +250,7 @@ where
         polls = polls.wrapping_add(1);
         let attempt = match mode {
             Mode::Try => receiver.try_recv(),
-            Mode::Blocking => receiver
+            Mode::Blocking | Mode::Async => receiver
                 .recv()
                 .map_or(RecvAttempt::Disconnected, RecvAttempt::Item),
         };
@@ -257,14 +264,14 @@ where
         }
     }
     stop.0.store(true, Ordering::Relaxed);
-    let sent = if mode == Mode::Blocking {
+    let sent = if mode == Mode::Try {
+        join_and_drain(handles, implementation, &mut receiver, &mut messages)
+    } else {
         while let Some(value) = receiver.recv() {
             black_box(value);
             messages += 1;
         }
         join_counts(handles, implementation)
-    } else {
-        join_and_drain(handles, implementation, &mut receiver, &mut messages)
     };
     let elapsed = start.elapsed();
     assert_eq!(sent, messages, "{implementation} lost messages");
@@ -302,7 +309,7 @@ where
             while !stop.0.load(Ordering::Relaxed) {
                 let attempt = match mode {
                     Mode::Try => sender.try_send(value),
-                    Mode::Blocking => {
+                    Mode::Blocking | Mode::Async => {
                         if sender.send(value) {
                             SendAttempt::Sent
                         } else {

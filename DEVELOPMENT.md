@@ -116,6 +116,7 @@ the version through trusted publishing.
 ```sh
 cargo bench -p fanring --bench fanring_comparison
 FANRING_BENCH_MODE=blocking cargo bench -p fanring --bench fanring_comparison
+FANRING_BENCH_MODE=async cargo bench -p fanring --features async --bench fanring_comparison
 cargo bench -p fanring --bench fanring_mpmc
 FANRING_BENCH_MODE=blocking cargo bench -p fanring --bench fanring_mpmc
 cargo bench -p fanring --bench fanring_wake_latency
@@ -150,6 +151,11 @@ full toward half capacity. Producers report actual full events. Consumers drain
 half of nominal capacity, then wait until every producer has observed a full
 queue again. This adds no shared atomic operation per item. Blocking mode does
 not support this profile because blocking sends do not expose full events.
+
+`FANRING_BENCH_MODE=async` runs only fanring, in the MPSC comparison. Each
+thread drives `send_async` or `recv_async` to completion with
+`futures_lite::future::block_on`, so it measures the futures and waker
+registration without an executor. It needs the `async` feature.
 
 Implementations rotate order between samples. Shutdown and queue draining are
 included in elapsed time. Every run asserts that sent and received counts
@@ -259,6 +265,48 @@ cargo run --example fanring-chart -- --mpmc --results-dir target/saturated-resul
   --output doc/charts/throughput-mpmc-saturated.svg
 ```
 
+### Perf gate
+
+The local perf gate measures fanring MPSC and MPMC throughput at 2 to 8
+producers under both teardown policies, including MPSC `send_async` and
+`recv_async`, fanring wake latency, and yring SPSC
+throughput with per-item and batch-64 flushes. It checks each cell against
+machine thresholds:
+
+```sh
+cargo run --example fanring-perf-gate
+cargo run --example fanring-perf-gate -- --list
+cargo run --example fanring-perf-gate -- --case mpsc_try --repeat 3 --measure-only
+```
+
+It builds the benchmark targets in `target/perf-gate`, fanring with the
+`async` feature and yring with its default features, as OMQ uses them. On
+x86_64 it adds `-C llvm-args=-x86-branches-within-32B-boundaries`: on
+Skylake-derived CPUs the JCC erratum moves identical loops by up to 20%
+between builds. Each run measures both policies or both flush modes in one
+process with a scratch result root, so `~/.cache/fanring` and
+`~/.cache/yring` stay untouched. A failing cell is measured once more and
+keeps its better value; `--repeat N` reports the median of N measurements.
+Before measuring, the gate waits up to `FANRING_PERF_WAIT_SECS` (default 30)
+for cargo, rustc and test processes in this repository to exit, then
+`FANRING_PERF_QUIESCE_SECS` (default 10) more.
+
+Thresholds live in the ignored `.perf_hw` in the repository root. Keys are
+the names `--list` prints. `_items_s` keys are minimums and `_us` keys
+maximums. The gate fails before measuring when a selected cell has no key,
+so a new cell cannot pass unchecked; `--measure-only` skips this check:
+
+```text
+[mpsc_try]
+deferred_u64_4p_items_s=205000000
+
+[wake]
+mpsc_recv_p50_us=10.8
+```
+
+Without `.perf_hw`, a smaller smoke gate checks MPSC (try, blocking and
+async) and SPSC u64 throughput against 1M items/s and wake latency against 1 ms.
+
 ## Charts
 
 ### SPSC comparison
@@ -281,8 +329,11 @@ iterations. Result rows record both settings; the chart rejects mixed workloads.
 
 `YRING_BENCH_SECS`, `YRING_BENCH_SAMPLES`, `YRING_BENCH_WARMUP_SECS`,
 `YRING_BENCH_CPUS` (producer,consumer CPU IDs), `YRING_BENCH_RESULTS`, and
-`YRING_BENCH_SOURCE_REVISION` override defaults. Outside a Git checkout, provide
-the source revision explicitly. The generator accepts `--results` and `--output`.
+`YRING_BENCH_SOURCE_REVISION` override defaults. `YRING_BENCH_CHANNELS` and
+`YRING_BENCH_PAYLOADS` take comma-separated channel and payload names as rows
+record them; the chart skips such filtered runs. Outside a Git checkout,
+provide the source revision explicitly. The generator accepts `--results` and
+`--output`.
 
 ### MPSC and MPMC
 
