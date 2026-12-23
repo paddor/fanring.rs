@@ -362,6 +362,49 @@ fn pause_wakes_a_sender_blocked_on_consumed_slots() {
     }
 }
 
+/// Ordinary receives skip a paused lane, so a waiting receiver has to publish
+/// the slots that targeted receives took from it.
+#[test]
+fn blocking_receives_publish_slots_consumed_from_a_paused_lane() {
+    use std::time::{Duration, Instant};
+
+    const SEND_LIMIT: Duration = Duration::from_secs(5);
+    const RECEIVE_LIMIT: Duration = Duration::from_secs(30);
+    type Receive = fn(&mut fanring::mpsc::Receiver<u32>) -> u32;
+    let receives: [(&str, Receive); 5] = [
+        ("recv", |rx| rx.recv().unwrap()),
+        ("recv_timeout", |rx| rx.recv_timeout(RECEIVE_LIMIT).unwrap()),
+        ("recv_deadline", |rx| {
+            rx.recv_deadline(Instant::now() + RECEIVE_LIMIT).unwrap()
+        }),
+        ("recv_batch_into", |rx| {
+            let mut batch = Vec::new();
+            assert_eq!(rx.recv_batch_into(&mut batch, 1), Ok(1));
+            batch[0]
+        }),
+        ("tagged recv", |rx| rx.with_lane_ids().recv().unwrap().1),
+    ];
+    for (name, receive) in receives {
+        let (mut report, mut rx) = channel(4);
+        let mut tx = report.try_clone().unwrap();
+        let lane = tx.lane();
+        for value in 0..4 {
+            tx.try_send(value).unwrap();
+        }
+        rx.pause(&lane).unwrap();
+        assert_eq!(rx.try_recv_from(&lane), Ok(0));
+        std::thread::scope(|scope| {
+            // The receiver waits for this report, and the send before it
+            // waits for the slot the receiver has consumed.
+            scope.spawn(move || {
+                let sent = tx.send_timeout(4, SEND_LIMIT).is_ok();
+                report.send(u32::from(sent)).unwrap();
+            });
+            assert_eq!(receive(&mut rx), 1, "{name} withholds a consumed slot");
+        });
+    }
+}
+
 #[test]
 fn pause_covers_bulk_scan_iter_and_cached_fast_paths() {
     let (mut tx, mut rx) = channel(128);

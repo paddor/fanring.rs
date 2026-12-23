@@ -139,9 +139,7 @@ impl<T, P: Teardown> Receiver<T, P> {
     ) -> Poll<Result<O::Item, RecvError>> {
         let mut result = self.try_recv_output::<O>();
         if matches!(result, Err(TryRecvError::Empty)) {
-            // Senders waiting for capacity must see every consumed slot
-            // before this receiver waits for them.
-            self.release_consumed();
+            self.release_paused();
             self.data_wait
                 .register(&self.shared.data_waiter, cx.waker());
             result = self.try_recv_output::<O>();

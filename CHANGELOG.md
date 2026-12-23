@@ -15,6 +15,12 @@ All notable changes to this project are documented here.
   shared waker cell alone, and notifications wake an async waiter only when
   one is registered.
 
+### Fixed
+
+- MPSC blocking receives publish slots that `try_recv_from` consumed from a
+  paused lane before they wait. Before, that lane's sender stayed blocked on
+  free slots for the whole wait, forever if the receiver waited for it.
+
 ## [0.3.15] - 2026-12-12
 
 ### Changed

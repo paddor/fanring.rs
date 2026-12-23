@@ -312,6 +312,7 @@ impl<T, P: Teardown> Receiver<T, P> {
     #[cold]
     #[inline(never)]
     fn recv_slow<O: ReceiveOutput<T, P>>(&mut self) -> Result<O::Item, RecvError> {
+        self.release_paused();
         let spin = SpinWait::blocking(self.wait_strategy);
         blocking::block(self, PhantomData::<O>, spin)
     }
@@ -354,6 +355,11 @@ impl<T, P: Teardown> Receiver<T, P> {
         &mut self,
         deadline: Instant,
     ) -> Result<O::Item, RecvTimeoutError> {
+        match self.try_recv_output::<O>() {
+            Ok(value) => return Ok(value),
+            Err(TryRecvError::Disconnected) => return Err(RecvTimeoutError::Disconnected),
+            Err(TryRecvError::Empty) => self.release_paused(),
+        }
         let spin = SpinWait::deadline(self.wait_strategy, deadline);
         blocking::recv_timeout_result(blocking::block_until(
             self,

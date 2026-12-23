@@ -206,6 +206,23 @@ impl<T, P: Teardown> Receiver<T, P> {
         Ok(())
     }
 
+    /// Publish the slots that targeted receives consumed from paused lanes.
+    ///
+    /// A receiver calls this after an empty receive, before it waits. That
+    /// receive has published the partial batch of every lane in rotation,
+    /// but it skips paused lanes. A paused lane's sender would otherwise stay
+    /// blocked on free slots for as long as this receiver waits.
+    pub(in crate::mpsc) fn release_paused(&mut self) {
+        let paused = self.paused.iter().zip(&mut self.lanes);
+        for (_, lane) in paused.filter(|(paused, _)| **paused) {
+            if let Some(lane) = lane
+                && lane.release_pending()
+            {
+                lane.signal.notify_space();
+            }
+        }
+    }
+
     fn lane_mut(&mut self, id: &LaneId) -> Option<&mut Lane<T, P>> {
         if self.shared.channel_id != id.channel_id {
             return None;
