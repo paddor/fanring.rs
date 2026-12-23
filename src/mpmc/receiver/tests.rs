@@ -1,5 +1,6 @@
-use super::{LaneDrain, PREFETCH_LIMIT, RecvError};
-use crate::mpmc::{LANES_PER_PAGE, channel_with_policy};
+use super::{LaneDrain, PREFETCH_LIMIT, RecvError, TRY_RECV_RETRIES};
+use crate::blocking::{Blocking, Recheck};
+use crate::mpmc::{LANES_PER_PAGE, Sender, channel_with_policy};
 use crate::teardown::{Coordinated, Deferred, Teardown};
 
 fn check_new_page_requeue<P: Teardown>() {
@@ -88,6 +89,50 @@ fn claim_new_page_work_through_stale_topology() {
     let checks: [fn(); 2] = [
         check_new_page_work_claim::<Deferred>,
         check_new_page_work_claim::<Coordinated>,
+    ];
+    for check in checks {
+        #[cfg(all(feature = "loom", loom))]
+        loom::model(check);
+        #[cfg(not(all(feature = "loom", loom)))]
+        check();
+    }
+}
+
+/// Mark lanes without sending, as late senders do whose values are taken
+/// already. Then send a value on another lane. Returns the senders.
+fn announce_empty_lanes<P: Teardown>(tx: Sender<u32, P>, count: usize) -> Vec<Sender<u32, P>> {
+    let mut senders = vec![tx];
+    for _ in 0..count {
+        senders.push(senders[0].try_clone().unwrap());
+    }
+    let (last, late) = senders.split_last_mut().unwrap();
+    for tx in &*late {
+        assert!(tx.shared.mark_ready(&tx.signal));
+    }
+    last.try_send(7).unwrap();
+    senders
+}
+
+/// A receiver can take a value before its sender marks the lane. The late
+/// mark then announces an empty lane. A blocking receiver that spends all
+/// its attempts on such lanes must not sleep: it has not looked at the rest.
+fn check_attempts_spent_on_empty_lanes<P: Teardown>() {
+    let (tx, mut rx) = channel_with_policy::<_, P>(1);
+    let _senders = announce_empty_lanes(tx, TRY_RECV_RETRIES + 1);
+
+    match rx.recheck(()) {
+        Recheck::Pending(()) => panic!("the receiver would sleep with a value left"),
+        Recheck::Progressed((), effects) => rx.notify(effects),
+        Recheck::Done(result, _) => assert_eq!(result, Ok(7)),
+    }
+    assert_eq!(rx.recv(), Ok(7));
+}
+
+#[test]
+fn attempts_spent_on_empty_lanes_do_not_end_in_sleep() {
+    let checks: [fn(); 2] = [
+        check_attempts_spent_on_empty_lanes::<Deferred>,
+        check_attempts_spent_on_empty_lanes::<Coordinated>,
     ];
     for check in checks {
         #[cfg(all(feature = "loom", loom))]

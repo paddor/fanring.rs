@@ -18,9 +18,11 @@ pub(crate) use loom::sync::{Condvar, MutexGuard};
 pub(crate) use std::sync::{Condvar, MutexGuard};
 
 #[cfg(all(feature = "loom", loom, target_pointer_width = "64"))]
-pub(crate) use loom::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+pub(crate) use loom::sync::atomic::{
+    AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering, fence,
+};
 #[cfg(not(all(feature = "loom", loom, target_pointer_width = "64")))]
-pub(crate) use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+pub(crate) use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering, fence};
 
 #[inline]
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

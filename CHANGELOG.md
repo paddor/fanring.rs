@@ -23,6 +23,10 @@ All notable changes to this project are documented here.
 - A completed send is visible to the next receive also while another sender
   on the same ready page is between its two readiness marks. Before,
   `try_recv` could return `Empty`.
+- MPMC blocking receives no longer sleep through values or the final
+  disconnect that another receiver had in transit during their last scan.
+  Before, a receiver could stay parked with values available until the next
+  send, or forever after the last sender dropped.
 - MPSC `close_lane` retires the lane when a payload destructor panics. Before,
   the next receive that reached the lane panicked.
 - Closing a lane drops all its unread payloads when several of their
