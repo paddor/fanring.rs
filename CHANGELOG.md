@@ -27,6 +27,8 @@ All notable changes to this project are documented here.
   disconnect that another receiver had in transit during their last scan.
   Before, a receiver could stay parked with values available until the next
   send, or forever after the last sender dropped.
+- MPMC timed receives return at their deadline also while other receivers keep
+  moving work.
 - MPSC `close_lane` retires the lane when a payload destructor panics. Before,
   the next receive that reached the lane panicked.
 - Closing a lane drops all its unread payloads when several of their

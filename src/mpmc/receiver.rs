@@ -387,6 +387,10 @@ impl<T, P: Teardown> Blocking<()> for Receiver<T, P> {
     fn notify(&mut self, effects: Effects) {
         self.apply_effects(effects);
     }
+
+    fn pass_wake_on(&mut self) {
+        self.shared.data_waiters.notify_one();
+    }
 }
 
 impl<T, P: Teardown> Drop for Receiver<T, P> {

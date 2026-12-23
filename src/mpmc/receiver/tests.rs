@@ -1,7 +1,10 @@
 use super::{LaneDrain, PREFETCH_LIMIT, RecvError, TRY_RECV_RETRIES};
 use crate::blocking::{Blocking, Recheck};
+use crate::error::RecvTimeoutError;
 use crate::mpmc::{LANES_PER_PAGE, Sender, channel_with_policy};
 use crate::teardown::{Coordinated, Deferred, Teardown};
+use crate::wait::Park;
+use std::time::{Duration, Instant};
 
 fn check_new_page_requeue<P: Teardown>() {
     let (tx, mut rx) = channel_with_policy::<_, P>(PREFETCH_LIMIT + 1);
@@ -140,4 +143,26 @@ fn attempts_spent_on_empty_lanes_do_not_end_in_sleep() {
         #[cfg(not(all(feature = "loom", loom)))]
         check();
     }
+}
+
+/// A timed receive can give up while it works through such lanes. The wake it
+/// spent may have announced the value it did not reach, so another receiver
+/// has to look.
+#[cfg(not(all(feature = "loom", loom)))]
+#[test]
+fn timed_out_receiver_passes_its_wake_on() {
+    // The attempt before registration, the recheck, and the last attempt.
+    let lanes = 3 * (TRY_RECV_RETRIES + 1);
+    let (tx, mut rx) = channel_with_policy::<_, Deferred>(1);
+    let _senders = announce_empty_lanes(tx, lanes);
+    let shared = rx.shared.clone();
+    let parked = shared.data_waiters.prepare();
+
+    assert_eq!(
+        rx.recv_deadline(Instant::now()),
+        Err(RecvTimeoutError::Timeout)
+    );
+    let timed_out = parked.wait_timeout(Duration::from_secs(5));
+    assert!(!timed_out, "nobody looks for the value that is left");
+    assert_eq!(rx.recv(), Ok(7));
 }

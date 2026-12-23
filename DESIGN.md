@@ -127,7 +127,8 @@ Wait strategy belongs to the endpoint. Untimed default parking first retries
 for about one park and wake round trip, measured in time rather than
 attempts. Bounded spinning uses the same registration protocol when its
 budget expires. Timeout operations share this protocol and stop at their
-deadline.
+deadline, also while other receivers keep moving work. A receiver that gives
+up without a complete scan passes a wake on.
 
 Async MPSC uses per-sender capacity wakers and one receiver data waker.
 Registration precedes a queue recheck. Futures remove retained registrations

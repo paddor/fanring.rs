@@ -42,6 +42,10 @@ pub(crate) trait Blocking<V> {
     /// Try once while registered.
     fn recheck(&mut self, input: V) -> Recheck<V, Self::Output, Self::Deferred>;
     fn notify(&mut self, deferred: Self::Deferred);
+    /// Called when a timed operation gives up before a complete attempt. A
+    /// wake it received can have announced something it did not get to, so an
+    /// endpoint that shares its wait cell passes the wake on.
+    fn pass_wake_on(&mut self) {}
 }
 
 /// Spin per `spin`, then park until `endpoint`'s operation finishes.
@@ -165,7 +169,15 @@ fn run<V, E: Blocking<V>>(
         if let Some(deferred) = progressed {
             drop(registration);
             endpoint.notify(deferred);
-            continue;
+            if deadline.is_none_or(|deadline| Instant::now() < deadline) {
+                continue;
+            }
+            // Other endpoints can cause progress for any length of time.
+            let last = last_attempt(endpoint, input);
+            if last.is_err() {
+                endpoint.pass_wake_on();
+            }
+            return last;
         }
 
         let Some(deadline) = deadline else {
@@ -177,11 +189,16 @@ fn run<V, E: Blocking<V>>(
             return Err(input);
         }
         if registration.wait_timeout(remaining) {
-            return match endpoint.attempt(input) {
-                Attempt::Done(output) => Ok(output),
-                Attempt::Pending(input) => Err(input),
-            };
+            return last_attempt(endpoint, input);
         }
+    }
+}
+
+/// Try once more after the deadline. Returns the input if still pending.
+fn last_attempt<V, E: Blocking<V>>(endpoint: &mut E, input: V) -> Result<E::Output, V> {
+    match endpoint.attempt(input) {
+        Attempt::Done(output) => Ok(output),
+        Attempt::Pending(input) => Err(input),
     }
 }
 
