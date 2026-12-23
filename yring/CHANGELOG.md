@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A growing ring that still uses a small segment no longer overwrites unread
+  items after `2^usize::BITS` items passed through it. 32-bit targets reach
+  that count.
+
 ## [0.3.24] - 2026-12-12
 
 ### Added

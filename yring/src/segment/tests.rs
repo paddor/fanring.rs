@@ -131,6 +131,33 @@ fn growing_ring_crosses_the_cursor_wrap() {
     assert!(p.is_empty());
 }
 
+/// Move both cursors of an idle ring to `cursor`, as passing that many items
+/// through it would.
+fn skip_to(producer: &mut Producer<u32>, consumer: &mut Consumer<u32>, cursor: usize) {
+    producer.ring.head.0.store(cursor, Ordering::Relaxed);
+    producer.ring.tail.0.store(cursor, Ordering::Relaxed);
+    producer.writer.cursor = cursor;
+    producer.writer.limit = cursor;
+    consumer.reader.head = cursor;
+    consumer.reader.cached_tail = cursor;
+    consumer.reader.limit = cursor;
+}
+
+/// A ring without a backlog keeps its first segment. After `2^usize::BITS`
+/// items, which 32-bit targets reach, the cursors pass its start again.
+#[test]
+fn growing_ring_keeps_its_backlog_when_the_cursor_passes_its_start_again() {
+    let (mut producer, mut consumer) = spsc_growing(4, 16);
+    let quarter = usize::MAX / 4;
+    for cursor in [quarter, 2 * quarter, 3 * quarter, usize::MAX - 2] {
+        skip_to(&mut producer, &mut consumer, cursor);
+        push_all(&mut producer, 0..1);
+        assert_eq!(drain(&mut consumer), [0]);
+    }
+    push_all(&mut producer, 0..10);
+    assert_eq!(drain(&mut consumer), (0..10).collect::<Vec<_>>());
+}
+
 #[test]
 fn dropping_a_grown_ring_drops_items_in_every_segment() {
     static DROPS: AtomicUsize = AtomicUsize::new(0);

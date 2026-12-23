@@ -76,7 +76,8 @@ pub(crate) struct Ring<T> {
 // SAFETY: Ring<T> is Send because all shared mutable state is accessed through
 // atomics (head, tail, segment links) and UnsafeCell slots follow the SPSC
 // protocol: the producer writes cursor..tail, the consumer reads head..tail,
-// non-overlapping. A segment is freed only by its last user.
+// non-overlapping. Only the producer uses a segment's `base` cell. A segment
+// is freed only by its last user.
 unsafe impl<T: Send> Send for Ring<T> {}
 // SAFETY: Ring<T> is Sync for the same reason: concurrent access is mediated
 // by atomics and the SPSC single-producer/single-consumer invariant.
@@ -134,7 +135,7 @@ impl<T> Ring<T> {
     #[inline]
     fn limit(&self, segment: &Segment<T>, cursor: Cursor, head: Cursor) -> Cursor {
         let queued = Self::distance(cursor, head);
-        let in_segment = queued.min(Self::distance(cursor, segment.start));
+        let in_segment = segment.stored(cursor, queued);
         let room = (self.capacity - queued).min(segment.capacity() - in_segment);
         cursor.wrapping_add(room)
     }
