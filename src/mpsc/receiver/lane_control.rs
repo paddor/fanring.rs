@@ -2,6 +2,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use crate::mpsc::{LaneId, LaneKey, RecvError, RecvTimeoutError, TryRecvError};
+use crate::ring::FirstPanic;
 use crate::teardown::{Deferred, Teardown};
 
 use super::{EmptyLane, Lane, Receiver};
@@ -200,9 +201,13 @@ impl<T, P: Teardown> Receiver<T, P> {
     /// Returns `RecvError` for a retired lane or an ID from another channel.
     pub fn close_lane(&mut self, id: &LaneId) -> Result<(), RecvError> {
         let lane = self.lane_mut(id).ok_or(RecvError)?;
-        lane.consumer.close_and_wake(&lane.signal);
+        // A payload destructor can panic in the close. Retire the lane all the
+        // same: later receives must not find it without its ring.
+        let mut panic = FirstPanic::default();
+        panic.run(|| lane.consumer.close_and_wake(&lane.signal));
         self.active.retain(|key| *key != id.key);
         self.retire_lane(id.key);
+        panic.resume();
         Ok(())
     }
 

@@ -291,3 +291,24 @@ fn last_mpmc_receiver_drops_orphaned_work_and_requeued_lane() {
     drop(tx);
     assert_drops(&drops, 1);
 }
+
+/// The panic of a payload destructor ends `close_lane` early for the caller,
+/// but the lane must be gone and the receiver usable.
+#[test]
+fn close_lane_retires_the_lane_when_a_payload_destructor_panics() {
+    use fanring::mpsc::{TryRecvError, channel_with_policy};
+    use fanring::teardown::Coordinated;
+
+    let (mut other, mut rx) = channel_with_policy::<_, Coordinated>(2);
+    let mut tx = other.try_clone().unwrap();
+    let lane = tx.lane();
+    tx.try_send(Bomb(true)).unwrap();
+    let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rx.close_lane(&lane)));
+    assert!(closed.is_err(), "the payload panic must propagate");
+    assert!(tx.is_disconnected());
+    assert_eq!(other.registered_lanes(), 1);
+    assert!(rx.close_lane(&lane).is_err(), "the lane is retired");
+    other.try_send(Bomb(false)).unwrap();
+    assert!(rx.try_recv().is_ok());
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+}

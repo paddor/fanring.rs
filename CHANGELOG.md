@@ -23,6 +23,8 @@ All notable changes to this project are documented here.
 - A completed send is visible to the next receive also while another sender
   on the same ready page is between its two readiness marks. Before,
   `try_recv` could return `Empty`.
+- MPSC `close_lane` retires the lane when a payload destructor panics. Before,
+  the next receive that reached the lane panicked.
 
 ## [0.3.15] - 2026-12-12
 
