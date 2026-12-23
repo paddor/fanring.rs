@@ -47,8 +47,10 @@ Lane signals coalesce publication into readiness:
 - `PENDING`: the lane is queued or active.
 
 Only the transition to `PENDING` adds a ready bit. Ready pages collect lane
-bits; groups summarize nonempty pages. Receivers find newly ready lanes through
-these summaries without scanning every registration.
+bits; groups summarize nonempty pages. A sender that finds other bits on its
+page still marks the group unless it sees the mark: whoever set them may not
+have got that far. Receivers find newly ready lanes through these summaries
+without scanning every registration.
 
 On visible empty, the receive side clears readiness and rechecks publication.
 A racing producer either becomes visible to that recheck or sets readiness

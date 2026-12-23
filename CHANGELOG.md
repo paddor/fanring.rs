@@ -20,6 +20,9 @@ All notable changes to this project are documented here.
 - MPSC blocking receives publish slots that `try_recv_from` consumed from a
   paused lane before they wait. Before, that lane's sender stayed blocked on
   free slots for the whole wait, forever if the receiver waited for it.
+- A completed send is visible to the next receive also while another sender
+  on the same ready page is between its two readiness marks. Before,
+  `try_recv` could return `Empty`.
 
 ## [0.3.15] - 2026-12-12
 

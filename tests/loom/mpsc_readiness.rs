@@ -152,3 +152,25 @@ fn cached_mpsc_lane_refill_racing_sender_drop_preserves_values() {
         assert_eq!(rx.try_recv(), Err(TryRecvError::Disconnected));
     });
 }
+
+/// A sender that marks a page first can be preempted before it marks the
+/// page's group. A send that finished meanwhile must still be visible.
+#[test]
+fn completed_send_is_visible_while_another_lane_marks_its_page() {
+    model(|| {
+        let (mut tx0, mut rx) = channel(1);
+        let mut tx1 = tx0.try_clone().unwrap();
+        let slow = thread::spawn(move || {
+            tx0.try_send(1).unwrap();
+            tx0
+        });
+        let finished = thread::spawn(move || {
+            tx1.try_send(2).unwrap();
+            tx1
+        });
+        let tx1 = finished.join().unwrap();
+        assert!(rx.try_recv().is_ok(), "a completed send is hidden");
+        let tx0 = slow.join().unwrap();
+        drop((tx0, tx1));
+    });
+}
