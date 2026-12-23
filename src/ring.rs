@@ -264,11 +264,13 @@ impl<T, P: Teardown> Consumer<T, P> {
             // Dispose of the current window even if a producer is paused.
             // The ownership handoff covers writes published after this drain.
             if P::COORDINATED {
-                let mut handoff = Handoff {
-                    consumer: Some(consumer),
-                    cleanup: self.cleanup.as_ref().expect("coordinated cleanup"),
-                };
-                discard(handoff.consumer.as_mut().expect("consumer in handoff"));
+                // Hand the ring over also if a payload destructor panics.
+                // Otherwise the lane never reads as closed to its sender.
+                let cleanup = self.cleanup.as_ref().expect("coordinated cleanup");
+                let mut panic = FirstPanic::default();
+                panic.run(|| discard(&mut consumer));
+                panic.run(|| cleanup.close(consumer));
+                panic.resume();
             } else {
                 consumer.close();
             }
@@ -283,22 +285,6 @@ impl<T, P: Teardown> Consumer<T, P> {
     }
 }
 
-/// Hands the ring to its cleanup when dropped, also if a payload
-/// destructor panics in the drain before it. Without the handoff the lane
-/// never reads as closed to its sender.
-struct Handoff<'a, T> {
-    consumer: Option<yring::Consumer<T>>,
-    cleanup: &'a Cleanup<T>,
-}
-
-impl<T> Drop for Handoff<'_, T> {
-    fn drop(&mut self) {
-        if let Some(consumer) = self.consumer.take() {
-            self.cleanup.close(consumer);
-        }
-    }
-}
-
 struct WakeSpace<'a>(&'a crate::ready::LaneSignal);
 
 impl Drop for WakeSpace<'_> {
@@ -308,8 +294,9 @@ impl Drop for WakeSpace<'_> {
 }
 
 /// Runs teardown steps that can panic in a payload destructor. Every step
-/// runs; the first panic resumes once all are done. So one lane's panic
-/// cannot leave another lane open with its sender parked.
+/// runs; the first panic resumes once all are done. So one payload's panic
+/// cannot leak the rest of its lane, leave another lane open with its sender
+/// parked, or meet a second panic while unwinding, which would abort.
 #[derive(Default)]
 pub(crate) struct FirstPanic(Option<Box<dyn std::any::Any + Send>>);
 
@@ -333,13 +320,16 @@ impl<T, P: Teardown> Drop for Consumer<T, P> {
     }
 }
 
+/// Drop every published value. The first payload panic resumes afterwards.
 fn discard<T>(consumer: &mut yring::Consumer<T>) {
     // prefetch() counts newly flushed values, not the unread part of an
     // existing window. Always pop the whole window, including a partial batch.
     consumer.prefetch();
+    let mut panic = FirstPanic::default();
     while let Some(value) = consumer.pop() {
-        drop(value);
+        panic.run(|| drop(value));
     }
+    panic.resume();
     // Keep slot credit reserved until the final owner drops the consumer.
     // Releasing during the first drain could let an in-flight send reuse a
     // formerly full slot and succeed solely because the receiver is closing.

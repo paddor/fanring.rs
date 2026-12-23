@@ -150,7 +150,8 @@ first value until it is published. Receiver teardown never waits for a stalled p
 
 Payload destructors run outside the handoff mutex on the receiver or producer
 thread. As with ordinary Rust destruction, a destructor can itself block or
-panic. Successful send does not acknowledge processing; payload destruction
+panic. Closing continues with the remaining payloads and lanes after a panic
+and then propagates the first one. Successful send does not acknowledge processing; payload destruction
 releases queued replies, permits, and owned buffers.
 
 Sender drop closes and activates its lane. Receivers drain its backlog before

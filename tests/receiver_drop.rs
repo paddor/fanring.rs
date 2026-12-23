@@ -92,6 +92,23 @@ macro_rules! receiver_drop_tests {
                 });
             }
 
+            /// Every payload of a lane is dropped once, also after one of
+            /// them panics. A second panic must not abort the process.
+            #[test]
+            fn panicking_payloads_in_one_lane_drop_once_and_raise_one_panic() {
+                let drops = counters(4);
+                let (mut tx, rx) = channel(4);
+                for (id, armed) in [true, false, true, true].into_iter().enumerate() {
+                    tx.try_send((counted(&drops, id), Bomb(armed))).unwrap();
+                }
+                let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(rx)));
+                assert!(dropped.is_err(), "the payload panic must propagate");
+                assert_drops(&drops, 1);
+                assert!(tx.is_disconnected());
+                drop(tx);
+                assert_drops(&drops, 1);
+            }
+
             #[test]
             fn default_defers_each_lane_until_its_sender_drops() {
                 for register in [false, true] {
@@ -288,6 +305,26 @@ fn last_mpmc_receiver_drops_orphaned_work_and_requeued_lane() {
     drop(rx1);
     assert_drops(&drops, 1);
     assert!(tx.is_disconnected());
+    drop(tx);
+    assert_drops(&drops, 1);
+}
+
+/// A deferred batch that a closed lane leaves to its sender drops there.
+#[test]
+fn panicking_payloads_in_a_deferred_batch_drop_once_and_raise_one_panic() {
+    use fanring::mpsc::channel_with_policy;
+    use fanring::teardown::Coordinated;
+
+    let drops = counters(3);
+    let (mut tx, rx) = channel_with_policy::<_, Coordinated>(4);
+    for (id, armed) in [true, true, false].into_iter().enumerate() {
+        tx.try_send_deferred((counted(&drops, id), Bomb(armed)))
+            .unwrap();
+    }
+    drop(rx);
+    let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tx.flush()));
+    assert!(flushed.is_err(), "the payload panic must propagate");
+    assert_drops(&drops, 1);
     drop(tx);
     assert_drops(&drops, 1);
 }

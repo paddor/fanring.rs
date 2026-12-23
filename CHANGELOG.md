@@ -25,6 +25,9 @@ All notable changes to this project are documented here.
   `try_recv` could return `Empty`.
 - MPSC `close_lane` retires the lane when a payload destructor panics. Before,
   the next receive that reached the lane panicked.
+- Closing a lane drops all its unread payloads when several of their
+  destructors panic, and propagates the first panic. Before, the second one
+  aborted the process.
 
 ## [0.3.15] - 2026-12-12
 
