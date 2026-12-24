@@ -36,6 +36,8 @@ impl<T, P: Teardown> Sender<T, P> {
             self.flush_batch();
         }
         if !self.is_disconnected() && self.producer.is_full() {
+            // Unsignaled values can fill the lane, as in `before_wait`.
+            self.flush();
             self.space_wait
                 .register(&self.signal.space_waiter, cx.waker());
             if !self.is_disconnected() && self.producer.is_full() {

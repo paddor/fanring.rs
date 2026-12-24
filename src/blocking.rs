@@ -42,6 +42,9 @@ pub(crate) trait Blocking<V> {
     /// Try once while registered.
     fn recheck(&mut self, input: V) -> Recheck<V, Self::Output, Self::Deferred>;
     fn notify(&mut self, deferred: Self::Deferred);
+    /// Called before each registration. Announces what the peer has to find
+    /// to end the wait.
+    fn before_wait(&mut self) {}
     /// Called when a timed operation gives up before a complete attempt. A
     /// wake it received can have announced something it did not get to, so an
     /// endpoint that shares its wait cell passes the wake on.
@@ -150,6 +153,7 @@ fn run<V, E: Blocking<V>>(
             Attempt::Done(output) => return Ok(output),
             Attempt::Pending(input) => input,
         };
+        endpoint.before_wait();
         let registration = waiter.register();
         let progressed = match endpoint.recheck(input) {
             Recheck::Done(output, deferred) => {

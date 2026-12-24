@@ -581,3 +581,31 @@ fn ready_poll_budget_survives_a_targeted_empty_receive() {
     });
     assert!(found, "a newly ready lane starved behind a busy one");
 }
+
+/// Nothing told the receiver about unsignaled values. A signaled send that
+/// waits for them to leave the lane has to.
+#[test]
+fn waiting_send_announces_unsignaled_values_that_fill_the_lane() {
+    use std::time::Duration;
+    type Send = fn(&mut fanring::mpsc::Sender<u32>) -> bool;
+
+    let sends: &[Send] = &[
+        |tx| tx.send(2).is_ok(),
+        |tx| tx.send_timeout(2, Duration::from_secs(10)).is_ok(),
+        #[cfg(feature = "async")]
+        |tx| futures_lite::future::block_on(tx.send_async(2)).is_ok(),
+    ];
+    for send in sends {
+        let (mut tx, mut rx) = channel(2);
+        tx.try_send_unsignaled(0).unwrap();
+        tx.try_send_unsignaled(1).unwrap();
+        // A timeout drops the receiver, which ends the send.
+        let receiver = std::thread::spawn(move || {
+            (0..3)
+                .map(|_| rx.recv_timeout(Duration::from_secs(5)))
+                .collect::<Result<Vec<_>, _>>()
+        });
+        assert!(send(&mut tx), "the receiver never found the values");
+        assert_eq!(receiver.join().unwrap(), Ok(vec![0, 1, 2]));
+    }
+}

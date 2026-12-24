@@ -214,7 +214,8 @@ impl<T, P: Teardown> Sender<T, P> {
     /// receives need a later signaled send or [`flush`](Self::flush) on the same
     /// lane. Signaled and unsignaled sends may be mixed on one lane. A pending
     /// [deferred](Self::try_send_deferred) batch is published and signaled
-    /// first.
+    /// first. A signaled send that has to wait for space announces the
+    /// unsignaled values that fill the lane.
     ///
     /// The caller provides the wakeup. Between this send and reading its own
     /// wake flag, the caller needs a sequentially consistent fence, and the
@@ -420,6 +421,12 @@ impl<T, P: Teardown> Blocking<T> for Sender<T, P> {
         if wake_receiver {
             self.shared.data_waiter.notify();
         }
+    }
+
+    /// Unsignaled values can fill the lane. The receiver frees no slot of a
+    /// lane it was never told about.
+    fn before_wait(&mut self) {
+        self.flush();
     }
 }
 
