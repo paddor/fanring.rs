@@ -14,6 +14,35 @@ All notable changes to this project are documented here.
 - MPSC async sends and receives that complete without waiting leave the
   shared waker cell alone, and notifications wake an async waiter only when
   one is registered.
+- MPSC lanes of up to 128 slots free consumed slots once half of them are
+  consumed, like larger ones. Before, that took 64 values, or the whole lane
+  if it was smaller.
+
+### Fixed
+
+- MPSC blocking receives publish slots that `try_recv_from` consumed from a
+  paused lane before they wait. Before, that lane's sender stayed blocked on
+  free slots for the whole wait, forever if the receiver waited for it.
+- A completed send is visible to the next receive also while another sender
+  on the same ready page is between its two readiness marks. Before,
+  `try_recv` could return `Empty`.
+- MPMC blocking receives no longer sleep through values or the final
+  disconnect that another receiver had in transit during their last scan.
+  Before, a receiver could stay parked with values available until the next
+  send, or forever after the last sender dropped.
+- MPMC timed receives return at their deadline also while other receivers keep
+  moving work.
+- An MPSC send that spins or parks for space first tells the receiver about
+  unsignaled values that fill its lane. Before, a send after `try_send_unsignaled` calls
+  that filled the lane waited forever if the receiver waited too.
+- MPSC `close_lane` retires the lane when a payload destructor panics. Before,
+  the next receive that reached the lane panicked.
+- With `Coordinated` teardown, closing a lane drops all its unread payloads
+  when several of their destructors panic, and propagates the first panic.
+  Before, the second one aborted the process.
+- Dropping the last MPMC receiver drops all values that receivers had staged
+  when one of their destructors panics. Before, the others stayed until the
+  last sender dropped.
 
 ## [0.3.15] - 2026-12-12
 

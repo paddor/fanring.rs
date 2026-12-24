@@ -49,6 +49,19 @@ macro_rules! wake_models {
             }
 
             #[test]
+            fn waiting_send_announces_an_unsignaled_value() {
+                model(|| {
+                    let (mut tx, rx) = channel(1);
+                    let receiver = receive(rx, 2);
+                    tx.try_send_unsignaled(0).unwrap();
+                    tx.send(1).unwrap();
+                    let (_rx, values) = receiver.join().unwrap();
+                    assert_eq!(values, [0, 1]);
+                    drop(tx);
+                });
+            }
+
+            #[test]
             fn batches_racing_a_drain_are_not_lost() {
                 model(|| {
                     let (mut tx, rx) = channel(2);

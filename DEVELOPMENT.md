@@ -41,8 +41,8 @@ Loom models are exhaustive. End-to-end channel models use a preemption bound
 of two and at most 10,000 permutations.
 
 Loom reduces pages and groups to two entries and the MPMC work-queue capacity
-and release batch to two. The MPSC minimum credit batch is also reduced from
-64 to two, so four-slot rings exercise the half-ring LWM. Small models cross
+and release batch to two. Four-slot MPSC rings exercise the half-ring LWM with
+a credit batch of two. Small models cross
 topology and requeue boundaries. `LOOM_MAX_BRANCHES`,
 `LOOM_MAX_PERMUTATIONS`, and `LOOM_MAX_PREEMPTIONS` override the end-to-end
 defaults for deeper local runs.

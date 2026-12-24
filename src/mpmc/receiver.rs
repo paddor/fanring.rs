@@ -18,7 +18,7 @@ mod drain;
 mod iter;
 mod lane;
 
-use drain::{Effects, LaneDrain, Wake};
+use drain::{Effects, LaneDrain, Scan, Wake};
 pub use iter::{IntoIter, Iter, TryIter};
 pub(super) use lane::{FinishLane, Lane, LaneToken, close_lane};
 
@@ -51,7 +51,7 @@ pub struct Receiver<T, P: Teardown = Deferred> {
 impl<T, P: Teardown> Clone for Receiver<T, P> {
     fn clone(&self) -> Self {
         // Make sole-receiver staging stealable before publishing another clone.
-        let publication = self.shared.publications.begin();
+        let publication = self.shared.begin_publication();
         self.local.push_batch(self.private.borrow_mut().drain(..));
         let (id, local) = self.shared.register_receiver();
         drop(publication);
@@ -119,7 +119,6 @@ impl<T, P: Teardown> Receiver<T, P> {
 
     #[inline]
     fn try_recv_inner(&mut self) -> (Result<T, TryRecvError>, Effects) {
-        let mut progressed = false;
         for attempt in 0..=TRY_RECV_RETRIES {
             let work_generation = match self.pop_work() {
                 WorkPop::Item(value) => return (Ok(value), Effects::default()),
@@ -129,33 +128,31 @@ impl<T, P: Teardown> Receiver<T, P> {
                 match self.empty_scan_state(work_generation) {
                     EmptyScan::Changed if attempt != TRY_RECV_RETRIES => continue,
                     // Work moved during this scan, possibly by this receiver.
-                    EmptyScan::Changed => return (Err(TryRecvError::Empty), Effects::progressed()),
-                    EmptyScan::Publishing | EmptyScan::Open => {
-                        return (Err(TryRecvError::Empty), Effects::progressed_if(progressed));
+                    EmptyScan::Changed => break,
+                    EmptyScan::Publishing => {
+                        return (Err(TryRecvError::Empty), Effects::scanned(Scan::InTransit));
+                    }
+                    EmptyScan::Open => {
+                        return (Err(TryRecvError::Empty), Effects::scanned(Scan::Empty));
                     }
                     EmptyScan::Drained => {
-                        return (Err(TryRecvError::Disconnected), Effects::drained());
+                        return (Err(TryRecvError::Disconnected), Effects::default());
                     }
                 }
             };
             let drained = self.drain_lane(lane);
             drop(publication);
             match drained {
-                LaneDrain::Item { value, mut effects } => {
-                    if self.is_drained() {
-                        effects.wake = Wake::All;
-                    }
-                    return (Ok(value), effects);
-                }
+                LaneDrain::Item { value, effects } => return (Ok(value), effects),
                 LaneDrain::Empty(effects) => {
                     if effects.has_effect() {
                         return (Err(TryRecvError::Empty), effects);
                     }
-                    progressed |= effects.progressed;
                 }
             }
         }
-        (Err(TryRecvError::Empty), Effects::progressed_if(progressed))
+        // Out of attempts without a complete scan.
+        (Err(TryRecvError::Empty), Effects::default())
     }
 
     /// Pops work this receiver already moved out of sender lanes.
@@ -194,12 +191,11 @@ impl<T, P: Teardown> Receiver<T, P> {
             if *id == self.id || queue.len() == 0 {
                 continue;
             }
-            let publication = self.shared.publications.begin();
+            let publication = self.shared.begin_publication();
             let stolen = queue.steal_batch_into(&self.local);
             drop(publication);
             if let Some(value) = stolen {
                 self.steal_cursor = index.wrapping_add(1);
-                self.wake_after_steal();
                 return WorkPop::Item(value);
             }
         }
@@ -207,18 +203,6 @@ impl<T, P: Teardown> Receiver<T, P> {
             self.steal_cursor = self.steal_cursor.wrapping_add(1) % len;
         }
         WorkPop::Empty { generation }
-    }
-
-    /// Wake receivers that parked while this steal was in flight. They saw
-    /// the victim's queue empty and a publication under way. No sender or
-    /// publication wakes them for the values left in this receiver's queue,
-    /// or for a channel that is drained by now.
-    fn wake_after_steal(&self) {
-        if self.is_drained() {
-            self.shared.data_waiters.notify_all();
-        } else if self.local.len() != 0 {
-            self.shared.data_waiters.notify_one();
-        }
     }
 
     fn has_ready_lane(&self) -> bool {
@@ -230,10 +214,14 @@ impl<T, P: Teardown> Receiver<T, P> {
 
     #[inline]
     fn empty_scan_state(&self, generation: usize) -> EmptyScan {
+        // Load the count first. A publication that ended before this load
+        // has changed the generation. In the other order, one ending between
+        // the two loads would go unnoticed.
+        let in_flight = self.shared.publications.is_in_flight();
         if self.shared.publications.changed_since(generation) {
             return EmptyScan::Changed;
         }
-        if self.shared.publications.is_in_flight() {
+        if in_flight {
             return EmptyScan::Publishing;
         }
         if !self.is_drained() {
@@ -295,6 +283,19 @@ impl<T, P: Teardown> Receiver<T, P> {
     pub fn recv_deadline(&mut self, deadline: Instant) -> Result<T, RecvTimeoutError> {
         let spin = SpinWait::deadline(self.wait_strategy, deadline);
         blocking::recv_timeout_result(blocking::block_until(self, (), spin, deadline))
+    }
+
+    /// Whether a registered receiver can sleep after this empty attempt.
+    ///
+    /// Every wake announces work once. A receiver that slept on an incomplete
+    /// scan could spend the wake of work it did not see, and that work would
+    /// wait for an unrelated send.
+    fn may_park(&self, effects: &Effects) -> bool {
+        match effects.scan {
+            Scan::Empty => true,
+            Scan::InTransit => self.shared.publications.watch(),
+            Scan::Incomplete => false,
+        }
     }
 
     fn refresh_ready_topology(&self) {
@@ -378,19 +379,23 @@ impl<T, P: Teardown> Blocking<()> for Receiver<T, P> {
         match result {
             Ok(value) => Recheck::Done(Ok(value), effects),
             Err(TryRecvError::Disconnected) => Recheck::Done(Err(RecvError), effects),
-            Err(TryRecvError::Empty) if effects.must_retry() => Recheck::Progressed((), effects),
-            Err(TryRecvError::Empty) => Recheck::Pending(()),
+            Err(TryRecvError::Empty) if self.may_park(&effects) => Recheck::Pending(()),
+            Err(TryRecvError::Empty) => Recheck::Progressed((), effects),
         }
     }
 
     fn notify(&mut self, effects: Effects) {
         self.apply_effects(effects);
     }
+
+    fn pass_wake_on(&mut self) {
+        self.shared.data_waiters.notify_one();
+    }
 }
 
 impl<T, P: Teardown> Drop for Receiver<T, P> {
     fn drop(&mut self) {
-        let publication = self.shared.publications.begin();
+        let publication = self.shared.begin_publication();
         let private = self.private.get_mut();
         let mut published = !private.is_empty();
         self.shared.orphaned_work.push_batch(private.drain(..));

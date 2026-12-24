@@ -158,6 +158,7 @@ mod tests {
 
     #[cfg(not(all(feature = "loom", loom)))]
     #[test]
+    #[cfg_attr(miri, ignore = "one step takes longer than the budget on Miri's clock")]
     fn park_spins_for_the_park_budget() {
         let started = Instant::now();
         let mut wait = SpinWait::blocking(WaitStrategy::Park);

@@ -111,8 +111,8 @@ assert_eq!(rx.try_recv().unwrap().len(), 64);
 
 Single-value MPSC receives batch slot release. Receiving a value may leave
 its slot unavailable to the sender until a later receive reaches the release
-boundary or observes the lane empty. Larger rings release around their
-half-ring low watermark; small rings release in batches capped at capacity.
+boundary or observes the lane empty. Rings of every size release once half of
+their slots are consumed.
 
 Call `rx.release_consumed()` before waiting outside fanring or returning
 application permits that allow more sends. It publishes consumed slots across

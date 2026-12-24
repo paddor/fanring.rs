@@ -47,8 +47,10 @@ Lane signals coalesce publication into readiness:
 - `PENDING`: the lane is queued or active.
 
 Only the transition to `PENDING` adds a ready bit. Ready pages collect lane
-bits; groups summarize nonempty pages. Receivers find newly ready lanes through
-these summaries without scanning every registration.
+bits; groups summarize nonempty pages. A sender that finds other bits on its
+page still marks the group unless it sees the mark: whoever set them may not
+have got that far. Receivers find newly ready lanes through these summaries
+without scanning every registration.
 
 On visible empty, the receive side clears readiness and rechecks publication.
 A racing producer either becomes visible to that recheck or sets readiness
@@ -101,9 +103,15 @@ A publication tracker covers transfers that temporarily hide work: lane
 claims, drainage, requeue, stealing, and receiver handoff. A final empty scan
 reports `Disconnected` only when there are no senders, lanes, or transfers left
 and the publication generation stayed stable. Otherwise bounded maintenance
-can report transient `Empty`. Blocking receives retry instead of parking while
-that maintenance progresses: retiring a lane or seeing work move notifies no
-one, so a parked receiver could miss the final disconnect.
+can report transient `Empty`.
+
+Each wake announces work once, so a receiver must not spend one and then sleep
+on a scan that missed the work. A blocking receive sleeps only after a complete
+scan of an empty channel. An incomplete scan is repeated. If the scan was empty
+because another receiver has work in transit, the sleeper first sets a flag in
+the tracker's count of transfers, and the next transfer to end wakes all
+receivers. Either the sleeper sees that no transfer is left and scans again, or
+a transfer sees the flag. A transfer that nobody watches adds no wake.
 
 ## Waiting
 
@@ -119,7 +127,8 @@ Wait strategy belongs to the endpoint. Untimed default parking first retries
 for about one park and wake round trip, measured in time rather than
 attempts. Bounded spinning uses the same registration protocol when its
 budget expires. Timeout operations share this protocol and stop at their
-deadline.
+deadline, also while other receivers keep moving work. A receiver that gives
+up without a complete scan passes a wake on.
 
 Async MPSC uses per-sender capacity wakers and one receiver data waker.
 Registration precedes a queue recheck. Futures remove retained registrations
@@ -148,8 +157,11 @@ first value until it is published. Receiver teardown never waits for a stalled p
 
 Payload destructors run outside the handoff mutex on the receiver or producer
 thread. As with ordinary Rust destruction, a destructor can itself block or
-panic. Successful send does not acknowledge processing; payload destruction
-releases queued replies, permits, and owned buffers.
+panic. A coordinated close continues with the remaining payloads and lanes
+after a panic and then propagates the first one. With `Deferred`, a ring stops
+at its first panicking payload and leaks the rest. Successful send does not
+acknowledge processing; payload destruction releases queued replies, permits,
+and owned buffers.
 
 Sender drop closes and activates its lane. Receivers drain its backlog before
 retirement. Last-sender drop wakes all receivers. Non-final MPMC receiver drop

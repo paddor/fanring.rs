@@ -1,5 +1,5 @@
 use crate::compat::Arc;
-use crate::mpsc::{LaneKey, MIN_RELEASE_BATCH, PREFETCH_LIMIT};
+use crate::mpsc::{LaneKey, PREFETCH_LIMIT};
 use crate::ready::LaneSignal;
 use crate::teardown::Teardown;
 
@@ -29,13 +29,13 @@ impl<T, P: Teardown> Lane<T, P> {
         signal: Arc<LaneSignal>,
         consumer: crate::ring::Consumer<T, P>,
     ) -> Self {
-        // Scale credits to half a ring without shrinking the old batch size
-        // for small rings. Large full lanes resume at their low watermark
-        // while both sides still have work to do. This is independent of the
+        // Return credits per half ring, as libzmq does, so a full lane
+        // resumes at its low watermark while both sides still have work to
+        // do. A sender of a small ring need not wait until the receiver has
+        // read all of it, which may never happen. This is independent of the
         // fairness burst: rotation does not force a capacity notification.
         // Empty-lane handling and explicit flushes release partial batches.
-        let capacity = consumer.capacity();
-        let release_batch = capacity.div_ceil(2).max(MIN_RELEASE_BATCH).min(capacity);
+        let release_batch = consumer.capacity().div_ceil(2);
         Self {
             key,
             signal,

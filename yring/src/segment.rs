@@ -6,6 +6,8 @@
 //! its newest segment, and the consumer frees each older segment once it has
 //! read it, so no item is ever copied between segments.
 
+#[cfg(any(not(target_pointer_width = "64"), test))]
+use std::cell::Cell;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 
@@ -49,6 +51,15 @@ pub(crate) struct Segment<T> {
     mask: usize,
     /// First cursor stored here. Earlier cursors live in older segments.
     pub(crate) start: Cursor,
+    /// The producer counts the items it wrote here from this cursor. It is
+    /// `start` until that is half the cursor range back. Only the producer
+    /// reads or writes it.
+    ///
+    /// Passing `usize::MAX` items takes centuries on 64-bit targets, so they
+    /// go without the field and its check. A larger segment slowed MPMC
+    /// blocking receives by 30%. Tests keep both.
+    #[cfg(any(not(target_pointer_width = "64"), test))]
+    base: Cell<Cursor>,
     /// The next, larger segment. The producer sets it once, before it
     /// publishes any item stored there.
     pub(crate) next: AtomicPtr<Segment<T>>,
@@ -66,6 +77,8 @@ impl<T> Segment<T> {
             buf: buf.into_boxed_slice(),
             mask: size - 1,
             start,
+            #[cfg(any(not(target_pointer_width = "64"), test))]
+            base: Cell::new(start),
             next: AtomicPtr::new(std::ptr::null_mut()),
         });
         NonNull::from(Box::leak(segment))
@@ -84,6 +97,30 @@ impl<T> Segment<T> {
 
     pub(crate) fn capacity(&self) -> usize {
         self.mask + 1
+    }
+
+    /// How many of the `queued` items below the producer's `cursor` are
+    /// stored here. The rest are in older segments. Only the producer may
+    /// call this.
+    #[cfg(any(not(target_pointer_width = "64"), test))]
+    #[inline]
+    pub(crate) fn stored(&self, cursor: Cursor, queued: usize) -> usize {
+        let written = cursor.wrapping_sub(self.base.get());
+        if written > usize::MAX / 2 {
+            // No ring holds that many items, so all queued ones are here and
+            // counting can go on from the oldest. After usize::MAX items the
+            // distance to `start` would be small again and miss the rest.
+            self.base.set(cursor.wrapping_sub(queued));
+        }
+        queued.min(written)
+    }
+
+    /// How many of the `queued` items below the producer's `cursor` are
+    /// stored here. The rest are in older segments.
+    #[cfg(all(target_pointer_width = "64", not(test)))]
+    #[inline]
+    pub(crate) fn stored(&self, cursor: Cursor, queued: usize) -> usize {
+        queued.min(cursor.wrapping_sub(self.start))
     }
 
     /// End of a window ending at `tail` inside this segment: `tail`, or the

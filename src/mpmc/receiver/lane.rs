@@ -69,7 +69,7 @@ impl<T, P: Teardown> Lane<T, P> {
 pub(in crate::mpmc) enum FinishLane<T, P: Teardown> {
     Ready(LaneToken<T, P>),
     Parked,
-    Retired { wake_all: bool },
+    Retired,
 }
 
 pub(in crate::mpmc) fn close_lane<T, P: Teardown>(mut lane: LaneToken<T, P>) {

@@ -33,30 +33,26 @@ impl Wake {
 pub(crate) struct Effects {
     pub(super) released: Option<Arc<LaneSignal>>,
     pub(super) wake: Wake,
-    /// Bounded maintenance retired a lane or saw work move. More may
-    /// remain, and no sender or publication has to wake a parked receiver.
-    pub(super) progressed: bool,
+    /// What an attempt without a value found out about the channel.
+    pub(super) scan: Scan,
+}
+
+/// How far a receive that found no value got.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Scan {
+    /// It ran out of attempts, or work moved meanwhile. Work can remain.
+    #[default]
+    Incomplete,
+    /// It saw no work, but another receiver has some in its hands.
+    InTransit,
+    /// The channel held no work during the scan.
+    Empty,
 }
 
 impl Effects {
-    pub(super) fn progressed() -> Self {
-        Self::progressed_if(true)
-    }
-
-    pub(super) fn progressed_if(progressed: bool) -> Self {
+    pub(super) fn scanned(scan: Scan) -> Self {
         Self {
-            progressed,
-            ..Self::default()
-        }
-    }
-
-    /// The channel is drained. A receiver can park on a publication that
-    /// was in flight during its scan, and nothing notifies when that
-    /// publication ends. So each receiver that sees the final state wakes
-    /// the rest.
-    pub(super) fn drained() -> Self {
-        Self {
-            wake: Wake::All,
+            scan,
             ..Self::default()
         }
     }
@@ -64,11 +60,6 @@ impl Effects {
     /// Whether there are notifications to send.
     pub(super) fn has_effect(&self) -> bool {
         self.released.is_some() || self.wake != Wake::None
-    }
-
-    /// Whether a blocking receive must retry instead of parking.
-    pub(super) fn must_retry(&self) -> bool {
-        self.has_effect() || self.progressed
     }
 }
 
@@ -84,7 +75,7 @@ impl<T, P: Teardown> Receiver<T, P> {
         let page_count = ready.pages.len();
         let direct_page = self.direct_page_cursor.get() % page_count;
         if !ready.pages[direct_page].is_empty() {
-            let publication = self.shared.publications.begin();
+            let publication = self.shared.begin_publication();
             if let Some(lane) = ready.pages[direct_page].pop_direct() {
                 self.direct_page_cursor.set((direct_page + 1) % page_count);
                 return Some((lane, publication));
@@ -115,7 +106,7 @@ impl<T, P: Teardown> Receiver<T, P> {
             if !group.has_ready() {
                 continue;
             }
-            let publication = self.shared.publications.begin();
+            let publication = self.shared.begin_publication();
             let Some(page_bit) = group.take_one_from(page_start) else {
                 drop(publication);
                 continue;
@@ -153,7 +144,7 @@ impl<T, P: Teardown> Receiver<T, P> {
             if !group.has_ready() {
                 continue;
             }
-            let publication = self.shared.publications.begin();
+            let publication = self.shared.begin_publication();
             let Some(page_bit) = group.take_one_from(page_start) else {
                 drop(publication);
                 continue;
@@ -176,11 +167,11 @@ impl<T, P: Teardown> Receiver<T, P> {
             lane.cached_available = lane.consumer.prefetch();
             if lane.cached_available == 0 {
                 let released = lane.release_pending().then(|| lane.signal.clone());
-                let (wake, retired) = self.finish_lane(lane);
+                let wake = self.finish_lane(lane);
                 return LaneDrain::Empty(Effects {
                     released,
                     wake,
-                    progressed: retired,
+                    ..Effects::default()
                 });
             }
         }
@@ -197,13 +188,13 @@ impl<T, P: Teardown> Receiver<T, P> {
         .then(|| lane.signal.clone());
 
         let staged = if batch > 1 { Wake::All } else { Wake::None };
-        let (wake, _) = self.settle_lane(lane);
+        let wake = self.settle_lane(lane);
         LaneDrain::Item {
             value,
             effects: Effects {
                 released,
                 wake: staged.merge(wake),
-                progressed: false,
+                ..Effects::default()
             },
         }
     }
@@ -230,27 +221,26 @@ impl<T, P: Teardown> Receiver<T, P> {
     }
 
     /// Requeues `lane` while it holds prefetched values, otherwise finishes it.
-    /// Returns the receiver wake that calls for and whether the lane retired.
-    fn settle_lane(&self, lane: LaneToken<T, P>) -> (Wake, bool) {
+    /// Returns the receiver wake that calls for.
+    fn settle_lane(&self, lane: LaneToken<T, P>) -> Wake {
         if lane.cached_available != 0 {
             self.requeue_lane(lane);
-            return (Wake::One, false);
+            return Wake::One;
         }
         self.finish_lane(lane)
     }
 
     /// Finishes an empty `lane`: requeues it if a send raced in, or parks or
-    /// retires it. Returns the receiver wake and whether the lane retired.
-    fn finish_lane(&self, lane: LaneToken<T, P>) -> (Wake, bool) {
+    /// retires it. Returns the receiver wake that calls for.
+    fn finish_lane(&self, lane: LaneToken<T, P>) -> Wake {
         match self.shared.finish_empty_lane(lane) {
             FinishLane::Ready(lane) => {
                 self.requeue_lane(lane);
-                (Wake::One, false)
+                Wake::One
             }
-            FinishLane::Parked => (Wake::None, false),
-            FinishLane::Retired { wake_all } => {
-                (if wake_all { Wake::All } else { Wake::None }, true)
-            }
+            // A receiver that waits for the final disconnect watches this
+            // publication, or the last sender wakes it.
+            FinishLane::Parked | FinishLane::Retired => Wake::None,
         }
     }
 

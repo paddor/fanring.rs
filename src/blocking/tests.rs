@@ -57,6 +57,7 @@ struct Endpoint {
     outcome: Result<u32, RecvError>,
     tries: usize,
     notified: usize,
+    passed_on: usize,
 }
 
 impl Endpoint {
@@ -68,6 +69,7 @@ impl Endpoint {
             outcome: Ok(7),
             tries: 0,
             notified: 0,
+            passed_on: 0,
         }
     }
 
@@ -111,6 +113,10 @@ impl Blocking<u8> for Endpoint {
     fn notify(&mut self, (): ()) {
         assert!(!self.cell.active.get(), "notified while registered");
         self.notified += 1;
+    }
+
+    fn pass_wake_on(&mut self) {
+        self.passed_on += 1;
     }
 }
 
@@ -166,6 +172,7 @@ fn timed_out_wait_makes_one_final_attempt() {
     assert_eq!(block_until(&mut endpoint, 5, spin, deadline), Err(5));
     assert_eq!(endpoint.tries, 3);
     assert_eq!(endpoint.cell.timed_waits.get(), 1);
+    assert_eq!(endpoint.passed_on, 0);
 }
 
 #[test]
@@ -175,6 +182,18 @@ fn passed_deadline_times_out_without_waiting() {
     let spin = SpinWait::deadline(WaitStrategy::Park, deadline);
     assert_eq!(block_until(&mut endpoint, 5, spin, deadline), Err(5));
     assert_eq!(endpoint.cell.timed_waits.get(), 0);
+}
+
+/// Progress can repeat for as long as other endpoints stay busy.
+#[test]
+fn progress_does_not_extend_a_passed_deadline() {
+    let mut endpoint = Endpoint::new(1000);
+    endpoint.progressed = 1000;
+    let deadline = Instant::now();
+    let spin = SpinWait::deadline(WaitStrategy::Park, deadline);
+    assert_eq!(block_until(&mut endpoint, 5, spin, deadline), Err(5));
+    assert_eq!(endpoint.cell.timed_waits.get(), 0);
+    assert_eq!(endpoint.passed_on, 1);
 }
 
 #[test]

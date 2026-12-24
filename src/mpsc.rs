@@ -68,12 +68,6 @@ pub const MAX_CAPACITY_PER_SENDER: usize = 1usize << (usize::BITS - 2);
 
 const PREFETCH_LIMIT: usize = 64;
 const READY_POLL_INTERVAL: usize = 64;
-// Keep small rings' existing credit granularity. Smaller batches can turn
-// multi-producer traffic into repeated space-wait/notify contention.
-#[cfg(not(all(feature = "loom", loom)))]
-const MIN_RELEASE_BATCH: usize = 64;
-#[cfg(all(feature = "loom", loom))]
-const MIN_RELEASE_BATCH: usize = 2;
 
 /// Create an MPSC channel with one bounded ring per sender.
 ///

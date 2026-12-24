@@ -335,10 +335,14 @@ fn consumed_slots_return_once_the_receiver_catches_up() {
     }
 }
 
+/// Many more lanes than one receive attempt retires, but few enough for the
+/// time limits under Miri.
+const MANY_SENDERS: usize = if cfg!(miri) { 50 } else { 2000 };
+
 #[test]
 fn timed_recv_reports_disconnect_after_many_senders_drop() {
     let (tx, mut rx) = channel::<u8>(1);
-    let senders: Vec<_> = (0..200).map(|_| tx.try_clone().unwrap()).collect();
+    let senders: Vec<_> = (0..MANY_SENDERS).map(|_| tx.try_clone().unwrap()).collect();
     drop(tx);
     drop(senders);
     // Each receive retires a bounded number of dead lanes. No sender remains
@@ -352,7 +356,7 @@ fn timed_recv_reports_disconnect_after_many_senders_drop() {
 #[test]
 fn blocking_recv_returns_after_many_senders_drop() {
     let (tx, mut rx) = channel::<u8>(1);
-    let senders: Vec<_> = (0..2000).map(|_| tx.try_clone().unwrap()).collect();
+    let senders: Vec<_> = (0..MANY_SENDERS).map(|_| tx.try_clone().unwrap()).collect();
     drop(tx);
     drop(senders);
     let (done_tx, done_rx) = std::sync::mpsc::channel();

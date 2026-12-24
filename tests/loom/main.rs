@@ -4,6 +4,7 @@
 mod drop_cleanup;
 mod mpmc_blocking;
 mod mpmc_handoff;
+mod mpmc_in_transit;
 mod mpmc_registration;
 mod mpsc_batch;
 mod mpsc_blocking;

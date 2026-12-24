@@ -13,7 +13,7 @@ use concurrent_queue::ConcurrentQueue;
 
 use crate::compat::{Arc, AtomicBool, AtomicUsize, Mutex, Ordering, lock};
 use crate::config::{WaitStrategy, validate_capacity};
-use crate::publication::PublicationTracker;
+use crate::publication::{Publication, PublicationTracker};
 use crate::ready::{LANES_PER_PAGE, LaneSignal, PAGES_PER_GROUP, ReadyGroup, ReadyPage};
 use crate::wait::{MultiWaitCell, MultiWaitRegistration, WaitSource};
 
@@ -250,6 +250,13 @@ impl<T, P: Teardown> Shared<T, P> {
         (id, local)
     }
 
+    /// Announce that this receiver is about to move work or retire a lane.
+    /// Dropping the guard wakes receivers that wait for the outcome.
+    #[inline]
+    fn begin_publication(&self) -> Publication<'_> {
+        self.publications.begin(&self.data_waiters)
+    }
+
     fn unregister_receiver(&self, id: usize) {
         let mut registry = lock(&self.registry);
         registry.unregister_receiver(id);
@@ -295,12 +302,10 @@ impl<T, P: Teardown> Shared<T, P> {
 
         if lane.consumer.is_disconnected() {
             registry.retire_lane(lane.key);
-            let last = self.registered_lanes.fetch_sub(1, Ordering::AcqRel) == 1;
+            self.registered_lanes.fetch_sub(1, Ordering::AcqRel);
             drop(registry);
             drop(lane);
-            FinishLane::Retired {
-                wake_all: last && self.live_senders.load(Ordering::Acquire) == 0,
-            }
+            FinishLane::Retired
         } else {
             registry.install_lane(lane);
             FinishLane::Parked
@@ -325,7 +330,9 @@ impl<T, P: Teardown> Shared<T, P> {
                 panic.run(|| close_lane(lane));
             }
         }
-        panic.run(|| while self.orphaned_work.pop().is_some() {});
+        while let Some(value) = self.orphaned_work.pop() {
+            panic.run(|| drop(value));
+        }
         self.data_waiters.notify_all();
         panic.resume();
     }

@@ -61,12 +61,11 @@ impl<T, P: Teardown> Receiver<T, P> {
     /// for value in 0..4 {
     ///     tx.try_send(value).unwrap();
     /// }
+    /// // Receives release slots by the half ring. One value is less than that.
     /// assert_eq!(rx.recv(), Ok(0));
-    /// assert_eq!(rx.recv(), Ok(1));
     /// assert_eq!(tx.try_send(4), Err(TrySendError::Full(4)));
     /// rx.release_consumed();
     /// assert_eq!(tx.try_send(4), Ok(()));
-    /// assert_eq!(tx.try_send(5), Ok(()));
     /// ```
     pub fn release_consumed(&mut self) {
         for lane in self.lanes.iter_mut().flatten() {

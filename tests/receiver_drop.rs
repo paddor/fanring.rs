@@ -92,6 +92,23 @@ macro_rules! receiver_drop_tests {
                 });
             }
 
+            /// Every payload of a lane is dropped once, also after one of
+            /// them panics. A second panic must not abort the process.
+            #[test]
+            fn panicking_payloads_in_one_lane_drop_once_and_raise_one_panic() {
+                let drops = counters(4);
+                let (mut tx, rx) = channel(4);
+                for (id, armed) in [true, false, true, true].into_iter().enumerate() {
+                    tx.try_send((counted(&drops, id), Bomb(armed))).unwrap();
+                }
+                let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(rx)));
+                assert!(dropped.is_err(), "the payload panic must propagate");
+                assert_drops(&drops, 1);
+                assert!(tx.is_disconnected());
+                drop(tx);
+                assert_drops(&drops, 1);
+            }
+
             #[test]
             fn default_defers_each_lane_until_its_sender_drops() {
                 for register in [false, true] {
@@ -290,4 +307,65 @@ fn last_mpmc_receiver_drops_orphaned_work_and_requeued_lane() {
     assert!(tx.is_disconnected());
     drop(tx);
     assert_drops(&drops, 1);
+}
+
+/// A receive can stage values outside their lane. The last receiver drops
+/// those too, without waiting for a sender to exit.
+#[test]
+fn panicking_staged_payloads_drop_once_and_raise_one_panic() {
+    use fanring::mpmc::channel_with_policy;
+    use fanring::teardown::Coordinated;
+
+    let drops = counters(4);
+    let (mut tx, mut rx) = channel_with_policy::<_, Coordinated>(4);
+    for (id, armed) in [false, true, false, true].into_iter().enumerate() {
+        tx.try_send((counted(&drops, id), Bomb(armed))).unwrap();
+    }
+    drop(rx.try_recv().unwrap());
+    let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(rx)));
+    assert!(dropped.is_err(), "the payload panic must propagate");
+    assert_drops(&drops, 1);
+    drop(tx);
+    assert_drops(&drops, 1);
+}
+
+/// A deferred batch that a closed lane leaves to its sender drops there.
+#[test]
+fn panicking_payloads_in_a_deferred_batch_drop_once_and_raise_one_panic() {
+    use fanring::mpsc::channel_with_policy;
+    use fanring::teardown::Coordinated;
+
+    let drops = counters(3);
+    let (mut tx, rx) = channel_with_policy::<_, Coordinated>(4);
+    for (id, armed) in [true, true, false].into_iter().enumerate() {
+        tx.try_send_deferred((counted(&drops, id), Bomb(armed)))
+            .unwrap();
+    }
+    drop(rx);
+    let flushed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tx.flush()));
+    assert!(flushed.is_err(), "the payload panic must propagate");
+    assert_drops(&drops, 1);
+    drop(tx);
+    assert_drops(&drops, 1);
+}
+
+/// The panic of a payload destructor ends `close_lane` early for the caller,
+/// but the lane must be gone and the receiver usable.
+#[test]
+fn close_lane_retires_the_lane_when_a_payload_destructor_panics() {
+    use fanring::mpsc::{TryRecvError, channel_with_policy};
+    use fanring::teardown::Coordinated;
+
+    let (mut other, mut rx) = channel_with_policy::<_, Coordinated>(2);
+    let mut tx = other.try_clone().unwrap();
+    let lane = tx.lane();
+    tx.try_send(Bomb(true)).unwrap();
+    let closed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rx.close_lane(&lane)));
+    assert!(closed.is_err(), "the payload panic must propagate");
+    assert!(tx.is_disconnected());
+    assert_eq!(other.registered_lanes(), 1);
+    assert!(rx.close_lane(&lane).is_err(), "the lane is retired");
+    other.try_send(Bomb(false)).unwrap();
+    assert!(rx.try_recv().is_ok());
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
 }

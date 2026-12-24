@@ -362,6 +362,49 @@ fn pause_wakes_a_sender_blocked_on_consumed_slots() {
     }
 }
 
+/// Ordinary receives skip a paused lane, so a waiting receiver has to publish
+/// the slots that targeted receives took from it.
+#[test]
+fn blocking_receives_publish_slots_consumed_from_a_paused_lane() {
+    use std::time::{Duration, Instant};
+
+    const SEND_LIMIT: Duration = Duration::from_secs(5);
+    const RECEIVE_LIMIT: Duration = Duration::from_secs(30);
+    type Receive = fn(&mut fanring::mpsc::Receiver<u32>) -> u32;
+    let receives: [(&str, Receive); 5] = [
+        ("recv", |rx| rx.recv().unwrap()),
+        ("recv_timeout", |rx| rx.recv_timeout(RECEIVE_LIMIT).unwrap()),
+        ("recv_deadline", |rx| {
+            rx.recv_deadline(Instant::now() + RECEIVE_LIMIT).unwrap()
+        }),
+        ("recv_batch_into", |rx| {
+            let mut batch = Vec::new();
+            assert_eq!(rx.recv_batch_into(&mut batch, 1), Ok(1));
+            batch[0]
+        }),
+        ("tagged recv", |rx| rx.with_lane_ids().recv().unwrap().1),
+    ];
+    for (name, receive) in receives {
+        let (mut report, mut rx) = channel(4);
+        let mut tx = report.try_clone().unwrap();
+        let lane = tx.lane();
+        for value in 0..4 {
+            tx.try_send(value).unwrap();
+        }
+        rx.pause(&lane).unwrap();
+        assert_eq!(rx.try_recv_from(&lane), Ok(0));
+        std::thread::scope(|scope| {
+            // The receiver waits for this report, and the send before it
+            // waits for the slot the receiver has consumed.
+            scope.spawn(move || {
+                let sent = tx.send_timeout(4, SEND_LIMIT).is_ok();
+                report.send(u32::from(sent)).unwrap();
+            });
+            assert_eq!(receive(&mut rx), 1, "{name} withholds a consumed slot");
+        });
+    }
+}
+
 #[test]
 fn pause_covers_bulk_scan_iter_and_cached_fast_paths() {
     let (mut tx, mut rx) = channel(128);
@@ -537,4 +580,36 @@ fn ready_poll_budget_survives_a_targeted_empty_receive() {
         rx.try_recv() == Ok(7)
     });
     assert!(found, "a newly ready lane starved behind a busy one");
+}
+
+/// Nothing told the receiver about unsignaled values. A signaled send that
+/// waits for them to leave the lane has to, before it spins or parks.
+#[test]
+fn waiting_send_announces_unsignaled_values_that_fill_the_lane() {
+    use fanring::WaitStrategy;
+    use std::time::Duration;
+    type Send = fn(&mut fanring::mpsc::Sender<u32>) -> bool;
+
+    let sends: &[Send] = &[
+        |tx| tx.send(2).is_ok(),
+        |tx| tx.send_timeout(2, Duration::from_secs(10)).is_ok(),
+        #[cfg(feature = "async")]
+        |tx| futures_lite::future::block_on(tx.send_async(2)).is_ok(),
+    ];
+    for strategy in [WaitStrategy::Park, WaitStrategy::SpinFor(Duration::MAX)] {
+        for send in sends {
+            let (mut tx, mut rx) = channel(2);
+            tx.set_wait_strategy(strategy);
+            tx.try_send_unsignaled(0).unwrap();
+            tx.try_send_unsignaled(1).unwrap();
+            // A timeout drops the receiver, which ends the send.
+            let receiver = std::thread::spawn(move || {
+                (0..3)
+                    .map(|_| rx.recv_timeout(Duration::from_secs(5)))
+                    .collect::<Result<Vec<_>, _>>()
+            });
+            assert!(send(&mut tx), "{strategy:?}: values never found");
+            assert_eq!(receiver.join().unwrap(), Ok(vec![0, 1, 2]));
+        }
+    }
 }

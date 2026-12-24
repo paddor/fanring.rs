@@ -36,6 +36,8 @@ impl<T, P: Teardown> Sender<T, P> {
             self.flush_batch();
         }
         if !self.is_disconnected() && self.producer.is_full() {
+            // Unsignaled values can fill the lane, as in `before_wait`.
+            self.flush();
             self.space_wait
                 .register(&self.signal.space_waiter, cx.waker());
             if !self.is_disconnected() && self.producer.is_full() {
@@ -139,9 +141,7 @@ impl<T, P: Teardown> Receiver<T, P> {
     ) -> Poll<Result<O::Item, RecvError>> {
         let mut result = self.try_recv_output::<O>();
         if matches!(result, Err(TryRecvError::Empty)) {
-            // Senders waiting for capacity must see every consumed slot
-            // before this receiver waits for them.
-            self.release_consumed();
+            self.release_paused();
             self.data_wait
                 .register(&self.shared.data_waiter, cx.waker());
             result = self.try_recv_output::<O>();

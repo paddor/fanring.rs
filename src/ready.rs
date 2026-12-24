@@ -39,6 +39,12 @@ impl ReadyGroup {
         self.bits.fetch_or(bit, Ordering::Release);
     }
 
+    /// Whether every bit of `bits` is marked.
+    #[inline]
+    fn is_marked(&self, bits: u64) -> bool {
+        self.bits.load(Ordering::Acquire) & bits == bits
+    }
+
     #[inline]
     pub(crate) fn has_ready(&self) -> bool {
         self.bits.load(Ordering::Acquire) != 0
@@ -104,10 +110,18 @@ impl ReadyPage {
         self.id
     }
 
-    /// Mark a lane ready and publish its page when transitioning from empty.
+    /// Mark a lane ready and publish its page unless the group shows it.
+    ///
+    /// A page with other bits set is not always published yet: the sender
+    /// that set the first one can be preempted before it marks the group.
     #[inline]
     fn mark(&self, bit: u64) {
-        if self.bits.fetch_or(bit, Ordering::Release) == 0 {
+        // Acquire pairs with `take`. If a bit from after the last take is
+        // set, the group load cannot return the mark claimed before that
+        // take, so a mark it sees is still due for a claim. That claim takes
+        // this lane's bit with it.
+        let previous = self.bits.fetch_or(bit, Ordering::AcqRel);
+        if previous == 0 || !self.group.is_marked(self.group_bit) {
             self.group.mark(self.group_bit);
         }
     }
@@ -227,15 +241,18 @@ mod tests {
     }
 
     #[test]
-    fn page_republishes_only_after_becoming_empty() {
+    fn page_is_published_until_it_is_claimed() {
         let group = Arc::new(ReadyGroup::new(0));
         let page = ReadyPage::new(0, group.clone());
 
         page.mark(1);
-        assert_eq!(group.take_all(), 1);
         page.mark(2);
-        assert_eq!(group.take_all(), 0);
-        assert_eq!(page.take(), 3);
+        assert_eq!(group.take_all(), 1);
+        // The claim above has not taken the page yet. A mark cannot know
+        // that it will, so it publishes the page again.
+        page.mark(4);
+        assert_eq!(group.take_all(), 1);
+        assert_eq!(page.take(), 7);
 
         page.mark(4);
         assert_eq!(group.take_all(), 1);

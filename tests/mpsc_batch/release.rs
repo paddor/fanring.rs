@@ -10,22 +10,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[test]
 fn release_consumed_preserves_unread_values_and_is_idempotent() {
     fn check<P: Teardown>() {
-        let (mut tx, mut rx) = channel_with_policy::<_, P>(4);
-        for value in 0..4 {
+        // Two consumed values stay below the release batch of half the ring.
+        let (mut tx, mut rx) = channel_with_policy::<_, P>(8);
+        for value in 0..8 {
             tx.try_send(value).unwrap();
         }
         rx.release_consumed();
-        assert_eq!(tx.try_send(4), Err(TrySendError::Full(4)));
+        assert_eq!(tx.try_send(8), Err(TrySendError::Full(8)));
         assert_eq!(rx.try_recv(), Ok(0));
         assert_eq!(rx.recv(), Ok(1));
-        assert_eq!(tx.try_send(4), Err(TrySendError::Full(4)));
+        assert_eq!(tx.try_send(8), Err(TrySendError::Full(8)));
 
         rx.release_consumed();
         rx.release_consumed();
-        tx.try_send(4).unwrap();
-        tx.try_send(5).unwrap();
-        assert_eq!(tx.try_send(6), Err(TrySendError::Full(6)));
-        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [2, 3, 4, 5]);
+        tx.try_send(8).unwrap();
+        tx.try_send(9).unwrap();
+        assert_eq!(tx.try_send(10), Err(TrySendError::Full(10)));
+        assert!(rx.try_iter().eq(2..10));
         rx.release_consumed();
         assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
     }

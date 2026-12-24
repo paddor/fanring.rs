@@ -2,6 +2,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 
 use crate::mpsc::{LaneId, LaneKey, RecvError, RecvTimeoutError, TryRecvError};
+use crate::ring::FirstPanic;
 use crate::teardown::{Deferred, Teardown};
 
 use super::{EmptyLane, Lane, Receiver};
@@ -200,10 +201,31 @@ impl<T, P: Teardown> Receiver<T, P> {
     /// Returns `RecvError` for a retired lane or an ID from another channel.
     pub fn close_lane(&mut self, id: &LaneId) -> Result<(), RecvError> {
         let lane = self.lane_mut(id).ok_or(RecvError)?;
-        lane.consumer.close_and_wake(&lane.signal);
+        // A payload destructor can panic in the close. Retire the lane all the
+        // same: later receives must not find it without its ring.
+        let mut panic = FirstPanic::default();
+        panic.run(|| lane.consumer.close_and_wake(&lane.signal));
         self.active.retain(|key| *key != id.key);
         self.retire_lane(id.key);
+        panic.resume();
         Ok(())
+    }
+
+    /// Publish the slots that targeted receives consumed from paused lanes.
+    ///
+    /// A receiver calls this after an empty receive, before it waits. That
+    /// receive has published the partial batch of every lane in rotation,
+    /// but it skips paused lanes. A paused lane's sender would otherwise stay
+    /// blocked on free slots for as long as this receiver waits.
+    pub(in crate::mpsc) fn release_paused(&mut self) {
+        let paused = self.paused.iter().zip(&mut self.lanes);
+        for (_, lane) in paused.filter(|(paused, _)| **paused) {
+            if let Some(lane) = lane
+                && lane.release_pending()
+            {
+                lane.signal.notify_space();
+            }
+        }
     }
 
     fn lane_mut(&mut self, id: &LaneId) -> Option<&mut Lane<T, P>> {

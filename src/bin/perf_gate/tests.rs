@@ -131,6 +131,7 @@ fn threshold_file_keys_are_qualified_by_section() {
 }
 
 #[test]
+#[cfg_attr(miri, ignore = "Miri isolation blocks file system access")]
 fn missing_threshold_file_selects_smoke_thresholds() {
     let thresholds = Thresholds::read(Path::new("/nonexistent/.perf_hw")).expect("smoke");
     assert_eq!(thresholds.source, Source::Smoke);
