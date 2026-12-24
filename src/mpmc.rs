@@ -330,7 +330,9 @@ impl<T, P: Teardown> Shared<T, P> {
                 panic.run(|| close_lane(lane));
             }
         }
-        panic.run(|| while self.orphaned_work.pop().is_some() {});
+        while let Some(value) = self.orphaned_work.pop() {
+            panic.run(|| drop(value));
+        }
         self.data_waiters.notify_all();
         panic.resume();
     }

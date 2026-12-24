@@ -309,6 +309,26 @@ fn last_mpmc_receiver_drops_orphaned_work_and_requeued_lane() {
     assert_drops(&drops, 1);
 }
 
+/// A receive can stage values outside their lane. The last receiver drops
+/// those too, without waiting for a sender to exit.
+#[test]
+fn panicking_staged_payloads_drop_once_and_raise_one_panic() {
+    use fanring::mpmc::channel_with_policy;
+    use fanring::teardown::Coordinated;
+
+    let drops = counters(4);
+    let (mut tx, mut rx) = channel_with_policy::<_, Coordinated>(4);
+    for (id, armed) in [false, true, false, true].into_iter().enumerate() {
+        tx.try_send((counted(&drops, id), Bomb(armed))).unwrap();
+    }
+    drop(rx.try_recv().unwrap());
+    let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(rx)));
+    assert!(dropped.is_err(), "the payload panic must propagate");
+    assert_drops(&drops, 1);
+    drop(tx);
+    assert_drops(&drops, 1);
+}
+
 /// A deferred batch that a closed lane leaves to its sender drops there.
 #[test]
 fn panicking_payloads_in_a_deferred_batch_drop_once_and_raise_one_panic() {

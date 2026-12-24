@@ -34,6 +34,9 @@ All notable changes to this project are documented here.
 - Closing a lane drops all its unread payloads when several of their
   destructors panic, and propagates the first panic. Before, the second one
   aborted the process.
+- Dropping the last MPMC receiver drops all values that receivers had staged
+  when one of their destructors panics. Before, the others stayed until the
+  last sender dropped.
 
 ## [0.3.15] - 2026-12-12
 
