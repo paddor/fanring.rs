@@ -14,6 +14,9 @@ All notable changes to this project are documented here.
 - MPSC async sends and receives that complete without waiting leave the
   shared waker cell alone, and notifications wake an async waiter only when
   one is registered.
+- MPSC lanes of up to 128 slots free consumed slots once half of them are
+  consumed, like larger ones. Before, that took 64 values, or the whole lane
+  if it was smaller.
 
 ### Fixed
 

@@ -10,11 +10,11 @@ const LARGE_CAPACITY: usize = if cfg!(miri) { 512 } else { 8192 };
 #[test]
 fn full_lane_returns_credits_at_capacity_scaled_boundary() {
     fn check<P: Teardown>() {
-        for requested in [1, 2, 3, 8, 64, 128, 256, LARGE_CAPACITY] {
+        for requested in [1, 2, 3, 8, 16, 64, 128, 256, LARGE_CAPACITY] {
             for receive in 0..3 {
                 let (mut tx, mut rx) = channel_with_policy::<_, P>(requested);
                 let capacity = tx.capacity();
-                let credits = capacity.div_ceil(2).max(64).min(capacity);
+                let credits = capacity.div_ceil(2);
                 for value in 0..capacity {
                     tx.try_send(value).unwrap();
                 }
@@ -131,7 +131,7 @@ mod asynchronous {
                 let waker = Waker::from(wakes.clone());
                 let mut cx = Context::from_waker(&waker);
                 assert_eq!(tx.poll_ready(&mut cx), Poll::Pending);
-                for expected in 0..capacity.div_ceil(2).max(64).min(capacity) {
+                for expected in 0..capacity.div_ceil(2) {
                     assert_eq!(wakes.0.load(Ordering::Relaxed), 0);
                     assert_eq!(rx.try_recv_fair(), Ok(expected));
                 }
