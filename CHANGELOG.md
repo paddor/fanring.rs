@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-24
+
 ### Changed
 
 - MPSC `recv_async` and `poll_recv` release consumed slots in batches, as
@@ -33,8 +35,9 @@ All notable changes to this project are documented here.
 - MPMC timed receives return at their deadline also while other receivers keep
   moving work.
 - An MPSC send that spins or parks for space first tells the receiver about
-  unsignaled values that fill its lane. Before, a send after `try_send_unsignaled` calls
-  that filled the lane waited forever if the receiver waited too.
+  unsignaled values that fill its lane. Before, a send after
+  `try_send_unsignaled` calls that filled the lane waited forever if the
+  receiver waited too.
 - MPSC `close_lane` retires the lane when a payload destructor panics. Before,
   the next receive that reached the lane panicked.
 - With `Coordinated` teardown, closing a lane drops all its unread payloads
