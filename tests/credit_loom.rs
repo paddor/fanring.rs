@@ -3,8 +3,8 @@
 //! Credit publication and parking, through the real MPSC endpoints.
 //!
 //! Keep endpoints alive across joins: teardown wakes must not rescue a lost
-//! capacity notification. Loom scales the minimum release batch from 64 to 2;
-//! four-slot rings exercise the same half-ring LWM without huge state spaces.
+//! capacity notification. Four-slot rings exercise the half-ring LWM with a
+//! release batch of two and without huge state spaces.
 //! These are bounded end-to-end models, not proofs over arbitrary executions.
 
 use fanring::mpsc::{Receiver, Sender, channel_with_policy};

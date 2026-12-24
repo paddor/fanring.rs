@@ -37,9 +37,9 @@ All notable changes to this project are documented here.
   that filled the lane waited forever if the receiver waited too.
 - MPSC `close_lane` retires the lane when a payload destructor panics. Before,
   the next receive that reached the lane panicked.
-- Closing a lane drops all its unread payloads when several of their
-  destructors panic, and propagates the first panic. Before, the second one
-  aborted the process.
+- With `Coordinated` teardown, closing a lane drops all its unread payloads
+  when several of their destructors panic, and propagates the first panic.
+  Before, the second one aborted the process.
 - Dropping the last MPMC receiver drops all values that receivers had staged
   when one of their destructors panics. Before, the others stayed until the
   last sender dropped.
