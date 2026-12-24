@@ -32,8 +32,8 @@ All notable changes to this project are documented here.
   send, or forever after the last sender dropped.
 - MPMC timed receives return at their deadline also while other receivers keep
   moving work.
-- An MPSC send that waits for space tells the receiver about unsignaled
-  values that fill its lane. Before, a send after `try_send_unsignaled` calls
+- An MPSC send that spins or parks for space first tells the receiver about
+  unsignaled values that fill its lane. Before, a send after `try_send_unsignaled` calls
   that filled the lane waited forever if the receiver waited too.
 - MPSC `close_lane` retires the lane when a payload destructor panics. Before,
   the next receive that reached the lane panicked.

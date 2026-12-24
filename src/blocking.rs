@@ -42,8 +42,9 @@ pub(crate) trait Blocking<V> {
     /// Try once while registered.
     fn recheck(&mut self, input: V) -> Recheck<V, Self::Output, Self::Deferred>;
     fn notify(&mut self, deferred: Self::Deferred);
-    /// Called before each registration. Announces what the peer has to find
-    /// to end the wait.
+    /// Called once, after the first failed attempt and before any more
+    /// spinning or parking. Announces what the peer has to find to end the
+    /// wait.
     fn before_wait(&mut self) {}
     /// Called when a timed operation gives up before a complete attempt. A
     /// wake it received can have announced something it did not get to, so an
@@ -136,16 +137,14 @@ pub(crate) fn recv_timeout_result<V, I>(
 fn run<V, E: Blocking<V>>(
     endpoint: &mut E,
     mut input: V,
-    mut spin: SpinWait,
+    spin: SpinWait,
     deadline: Option<Instant>,
 ) -> Result<E::Output, V> {
-    while spin.step() {
-        std::hint::spin_loop();
-        input = match endpoint.attempt(input) {
-            Attempt::Done(output) => return Ok(output),
-            Attempt::Pending(input) => input,
-        };
-    }
+    let mut announced = false;
+    input = match spin_phase(endpoint, input, spin, &mut announced) {
+        Attempt::Done(output) => return Ok(output),
+        Attempt::Pending(input) => input,
+    };
 
     let waiter = endpoint.waiter();
     loop {
@@ -153,7 +152,10 @@ fn run<V, E: Blocking<V>>(
             Attempt::Done(output) => return Ok(output),
             Attempt::Pending(input) => input,
         };
-        endpoint.before_wait();
+        if !announced {
+            endpoint.before_wait();
+            announced = true;
+        }
         let registration = waiter.register();
         let progressed = match endpoint.recheck(input) {
             Recheck::Done(output, deferred) => {
@@ -196,6 +198,28 @@ fn run<V, E: Blocking<V>>(
             return last_attempt(endpoint, input);
         }
     }
+}
+
+/// Retry until the operation finishes or the spin budget ends.
+#[inline]
+fn spin_phase<V, E: Blocking<V>>(
+    endpoint: &mut E,
+    mut input: V,
+    mut spin: SpinWait,
+    announced: &mut bool,
+) -> Attempt<V, E::Output> {
+    while spin.step() {
+        std::hint::spin_loop();
+        input = match endpoint.attempt(input) {
+            Attempt::Done(output) => return Attempt::Done(output),
+            Attempt::Pending(input) => input,
+        };
+        if !*announced {
+            endpoint.before_wait();
+            *announced = true;
+        }
+    }
+    Attempt::Pending(input)
 }
 
 /// Try once more after the deadline. Returns the input if still pending.

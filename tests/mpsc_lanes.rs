@@ -583,9 +583,10 @@ fn ready_poll_budget_survives_a_targeted_empty_receive() {
 }
 
 /// Nothing told the receiver about unsignaled values. A signaled send that
-/// waits for them to leave the lane has to.
+/// waits for them to leave the lane has to, before it spins or parks.
 #[test]
 fn waiting_send_announces_unsignaled_values_that_fill_the_lane() {
+    use fanring::WaitStrategy;
     use std::time::Duration;
     type Send = fn(&mut fanring::mpsc::Sender<u32>) -> bool;
 
@@ -595,17 +596,20 @@ fn waiting_send_announces_unsignaled_values_that_fill_the_lane() {
         #[cfg(feature = "async")]
         |tx| futures_lite::future::block_on(tx.send_async(2)).is_ok(),
     ];
-    for send in sends {
-        let (mut tx, mut rx) = channel(2);
-        tx.try_send_unsignaled(0).unwrap();
-        tx.try_send_unsignaled(1).unwrap();
-        // A timeout drops the receiver, which ends the send.
-        let receiver = std::thread::spawn(move || {
-            (0..3)
-                .map(|_| rx.recv_timeout(Duration::from_secs(5)))
-                .collect::<Result<Vec<_>, _>>()
-        });
-        assert!(send(&mut tx), "the receiver never found the values");
-        assert_eq!(receiver.join().unwrap(), Ok(vec![0, 1, 2]));
+    for strategy in [WaitStrategy::Park, WaitStrategy::SpinFor(Duration::MAX)] {
+        for send in sends {
+            let (mut tx, mut rx) = channel(2);
+            tx.set_wait_strategy(strategy);
+            tx.try_send_unsignaled(0).unwrap();
+            tx.try_send_unsignaled(1).unwrap();
+            // A timeout drops the receiver, which ends the send.
+            let receiver = std::thread::spawn(move || {
+                (0..3)
+                    .map(|_| rx.recv_timeout(Duration::from_secs(5)))
+                    .collect::<Result<Vec<_>, _>>()
+            });
+            assert!(send(&mut tx), "{strategy:?}: values never found");
+            assert_eq!(receiver.join().unwrap(), Ok(vec![0, 1, 2]));
+        }
     }
 }
