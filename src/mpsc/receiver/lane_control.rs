@@ -134,7 +134,8 @@ impl<T, P: Teardown> Receiver<T, P> {
             return Ok(());
         }
         self.paused[id.key.slot] = true;
-        self.active.retain(|key| *key != id.key);
+        self.paused_lanes += 1;
+        self.leave_rotation(id.key);
         Ok(())
     }
 
@@ -149,6 +150,7 @@ impl<T, P: Teardown> Receiver<T, P> {
             return Ok(());
         }
         self.paused[id.key.slot] = false;
+        self.paused_lanes -= 1;
         let lane = self.lanes[id.key.slot].as_mut().expect("validated lane");
         lane.signal.mark();
         lane.queued = true;
@@ -172,7 +174,7 @@ impl<T, P: Teardown> Receiver<T, P> {
                 lane.signal.notify_space();
             }
             if let EmptyLane::Idle { disconnected, .. } = empty {
-                self.active.retain(|key| *key != id.key);
+                self.leave_rotation(id.key);
                 if disconnected {
                     self.retire_lane(id.key);
                     return Err(TryRecvError::Disconnected);
@@ -205,7 +207,7 @@ impl<T, P: Teardown> Receiver<T, P> {
         // same: later receives must not find it without its ring.
         let mut panic = FirstPanic::default();
         panic.run(|| lane.consumer.close_and_wake(&lane.signal));
-        self.active.retain(|key| *key != id.key);
+        self.leave_rotation(id.key);
         self.retire_lane(id.key);
         panic.resume();
         Ok(())
@@ -218,6 +220,9 @@ impl<T, P: Teardown> Receiver<T, P> {
     /// but it skips paused lanes. A paused lane's sender would otherwise stay
     /// blocked on free slots for as long as this receiver waits.
     pub(in crate::mpsc) fn release_paused(&mut self) {
+        if self.paused_lanes == 0 {
+            return;
+        }
         let paused = self.paused.iter().zip(&mut self.lanes);
         for (_, lane) in paused.filter(|(paused, _)| **paused) {
             if let Some(lane) = lane
@@ -225,6 +230,16 @@ impl<T, P: Teardown> Receiver<T, P> {
             {
                 lane.signal.notify_space();
             }
+        }
+    }
+
+    /// Take a lane out of the rotation. The lane of the last fair receive is
+    /// at its end, so pausing that one searches nothing.
+    fn leave_rotation(&mut self, key: LaneKey) {
+        if self.active.back() == Some(&key) {
+            self.active.pop_back();
+        } else {
+            self.active.retain(|active| *active != key);
         }
     }
 

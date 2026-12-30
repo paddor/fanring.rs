@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- MPSC `release_consumed` visits only the lanes that were received from. Its
+  cost no longer grows with the number of idle lanes: receiving and releasing
+  one value with 1,000 lanes took 502 ns and takes 33 ns, as with two lanes.
+
 ## [0.3.16] - 2026-12-24
 
 ### Changed

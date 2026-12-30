@@ -1,7 +1,7 @@
 use crate::mpsc::{LaneKey, READY_POLL_INTERVAL, RecvError, TryRecvError};
 use crate::teardown::Teardown;
 
-use super::{EmptyLane, Receiver};
+use super::{EmptyLane, Lane, Receiver};
 
 /// Per-value admission for the bulk drain.
 ///
@@ -68,11 +68,21 @@ impl<T, P: Teardown> Receiver<T, P> {
     /// assert_eq!(tx.try_send(4), Ok(()));
     /// ```
     pub fn release_consumed(&mut self) {
-        for lane in self.lanes.iter_mut().flatten() {
-            if lane.release_pending() {
+        // A lane that leaves the rotation has published its slots, so only
+        // the lanes in it and the paused ones can hold any back.
+        for key in &self.active {
+            if let Some(lane) = self.lanes.get_mut(key.slot).and_then(Option::as_mut)
+                && lane.key == *key
+                && lane.release_pending()
+            {
                 lane.signal.notify_space();
             }
         }
+        self.release_paused();
+        debug_assert!(
+            self.lanes.iter().flatten().all(Lane::released),
+            "a lane outside the rotation holds consumed slots back"
+        );
     }
 
     /// Append up to `limit` values to `output`, returning the number appended.

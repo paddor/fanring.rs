@@ -189,6 +189,11 @@ impl<T, P: Teardown> Lane<T, P> {
         self.cached_available == 0
     }
 
+    /// Whether the sender can use the slot of every consumed value.
+    pub(super) const fn released(&self) -> bool {
+        self.unreleased == self.fast_left
+    }
+
     #[inline]
     pub(super) fn release_pending(&mut self) -> bool {
         self.close_fast();
