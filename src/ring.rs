@@ -13,7 +13,9 @@ use crate::teardown::Teardown;
 const ACTIVE: u8 = 1;
 const CLOSED: u8 = 2;
 /// Slots a lane starts with. Larger lanes grow to their capacity on demand.
-const LANE_INITIAL_SLOTS: usize = 1024;
+/// Values pass through every slot of a ring, so a lane that never holds more
+/// than a few still fills all of its first segment with them.
+const LANE_INITIAL_SLOTS: usize = 64;
 
 pub(crate) fn spsc<T, P: Teardown>(capacity: usize) -> (Producer<T, P>, Consumer<T, P>) {
     let (producer, consumer) = yring::spsc_growing(LANE_INITIAL_SLOTS, capacity);
