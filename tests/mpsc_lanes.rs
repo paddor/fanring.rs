@@ -613,3 +613,28 @@ fn waiting_send_announces_unsignaled_values_that_fill_the_lane() {
         }
     }
 }
+
+/// Slots consumed from a lane in the rotation and from a paused one come back
+/// at once, whatever other lanes there are.
+#[test]
+fn release_consumed_frees_slots_of_queued_and_paused_lanes() {
+    let (mut queued, mut rx) = channel(8);
+    let mut paused = queued.try_clone().unwrap();
+    let mut idle = queued.try_clone().unwrap();
+    for value in 0..8 {
+        queued.try_send(value).unwrap();
+        paused.try_send(value).unwrap();
+    }
+    idle.try_send(0).unwrap();
+    rx.pause(&paused.lane()).unwrap();
+    // The idle lane leaves the rotation, the queued one stays in it.
+    let received: i32 = (0..3).map(|_| rx.try_recv_fair().unwrap()).sum();
+    assert_eq!(received, 1, "0 and 1 of one lane, 0 of the other");
+    assert_eq!(rx.try_recv_from(&paused.lane()), Ok(0));
+    assert!(queued.is_full() && paused.is_full());
+    rx.release_consumed();
+    queued.try_send(8).unwrap();
+    queued.try_send(9).unwrap();
+    paused.try_send(8).unwrap();
+    assert!(queued.is_full() && paused.is_full());
+}

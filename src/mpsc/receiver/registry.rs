@@ -102,7 +102,7 @@ impl<T, P: Teardown> Receiver<T, P> {
                 self.paused.resize(pending.key.slot + 1, false);
             }
             debug_assert!(self.lanes[pending.key.slot].is_none());
-            self.paused[pending.key.slot] = false;
+            debug_assert!(!self.paused[pending.key.slot]);
             self.lanes[pending.key.slot] =
                 Some(Lane::new(pending.key, pending.signal, pending.consumer));
         }
@@ -118,7 +118,9 @@ impl<T, P: Teardown> Receiver<T, P> {
             return;
         };
         debug_assert_eq!(lane.key, key);
-        self.paused[key.slot] = false;
+        if mem::take(&mut self.paused[key.slot]) {
+            self.paused_lanes -= 1;
+        }
         self.shared.registered_lanes.fetch_sub(1, Ordering::AcqRel);
         let mut registry = lock(&self.shared.registry);
         registry.retire_lane(key);
