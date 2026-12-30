@@ -9,6 +9,9 @@ All notable changes to this project are documented here.
 - MPSC `release_consumed` visits only the lanes that were received from. Its
   cost no longer grows with the number of idle lanes: receiving and releasing
   one value with 1,000 lanes took 502 ns and takes 33 ns, as with two lanes.
+- Sender rings start with 64 slots instead of 1024 and grow to their capacity as
+  a backlog builds. Values pass through every slot of a ring, so one that never
+  held more than a few still filled 1024.
 
 ## [0.3.16] - 2026-12-24
 
