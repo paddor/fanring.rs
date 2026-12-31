@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-31
+
 ### Changed
 
 - MPSC `release_consumed` visits only the lanes that were received from. Its
