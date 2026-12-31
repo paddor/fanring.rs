@@ -26,7 +26,9 @@ jobs:
       - name: Run fanring Loom models
         env:
           RUSTFLAGS: --cfg loom
-        run: cargo +stable test -p fanring --features async,loom --lib --test loom --test async_loom --test credit_loom --test lane_loom --locked -- --test-threads=1
+          CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS: "true"
+          CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS: "true"
+        run: cargo +stable test -p fanring --features async,loom --lib --test loom --test async_loom --test credit_loom --test lane_loom --release --locked -- --test-threads=1
 
       - name: Run yring Loom models
         env:

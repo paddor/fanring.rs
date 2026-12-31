@@ -29,7 +29,7 @@ cast_precision_loss = "allow"
 
 [package]
 name = "fanring"
-version = "0.3.16"
+version = "0.3.17"
 edition = "2024"
 rust-version = "1.92"
 autobins = false

@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "fanring"
-version = "0.3.16"
+version = "0.3.17"
 dependencies = [
  "arc-swap",
  "atomic-waker",
