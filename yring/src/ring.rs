@@ -306,6 +306,23 @@ impl<T> Ring<T> {
         count
     }
 
+    /// Slots in the newest segment that the consumer can see. The producer
+    /// writes only there, so it grows the ring when that one is full.
+    #[inline]
+    pub(crate) fn allocated(&self, reader: &ReadCursor<T>) -> usize {
+        let mut segment = reader.segment();
+        while segment.capacity() < self.capacity {
+            // Acquire pairs with `grow`. SAFETY: segments linked after the
+            // consumer's one stay allocated until the consumer retires them.
+            let next = segment.next.load(Ordering::Acquire);
+            let Some(next) = (unsafe { next.as_ref() }) else {
+                break;
+            };
+            segment = next;
+        }
+        segment.capacity()
+    }
+
     /// Pop one item, moving to the next segment at a segment end.
     #[expect(
         clippy::inline_always,

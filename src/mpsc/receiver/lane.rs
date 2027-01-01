@@ -13,6 +13,8 @@ pub(in crate::mpsc) struct Lane<T, P: Teardown> {
     // reader sees them with the fast window closed.
     cached_available: usize,
     unreleased: usize,
+    /// Consumed slots that go back to the sender together. `unreleased`
+    /// stays below it between receives.
     release_batch: usize,
     burst: usize,
     /// Values of an open fast window that single receives may still pop.
@@ -29,13 +31,7 @@ impl<T, P: Teardown> Lane<T, P> {
         signal: Arc<LaneSignal>,
         consumer: crate::ring::Consumer<T, P>,
     ) -> Self {
-        // Return credits per half ring, as libzmq does, so a full lane
-        // resumes at its low watermark while both sides still have work to
-        // do. A sender of a small ring need not wait until the receiver has
-        // read all of it, which may never happen. This is independent of the
-        // fairness burst: rotation does not force a capacity notification.
-        // Empty-lane handling and explicit flushes release partial batches.
-        let release_batch = consumer.capacity().div_ceil(2);
+        let release_batch = Self::release_batch(&consumer);
         Self {
             key,
             signal,
@@ -49,6 +45,28 @@ impl<T, P: Teardown> Lane<T, P> {
         }
     }
 
+    /// Return credits per half ring, as libzmq does, so a full lane
+    /// resumes at its low watermark while both sides still have work to
+    /// do. A sender of a small ring need not wait until the receiver has
+    /// read all of it, which may never happen. This is independent of the
+    /// fairness burst: rotation does not force a capacity notification.
+    /// Empty-lane handling and explicit flushes release partial batches.
+    ///
+    /// Only the slots allocated so far count. Half of the capacity can be
+    /// more than those, and the ring would grow for a receiver that keeps up.
+    #[inline]
+    fn release_batch(consumer: &crate::ring::Consumer<T, P>) -> usize {
+        consumer.allocated().div_ceil(2)
+    }
+
+    /// Load the values published since the last window.
+    #[inline]
+    fn prefetch(&mut self) {
+        self.cached_available = self.consumer.prefetch();
+        // The ring only grows, so this never falls to `unreleased`.
+        self.release_batch = Self::release_batch(&self.consumer);
+    }
+
     /// Opens a fast window on this lane.
     ///
     /// The window holds up to `poll_budget` prefetched values and stops one
@@ -60,7 +78,7 @@ impl<T, P: Teardown> Lane<T, P> {
     pub(super) fn grant_fast(&mut self, poll_budget: usize) {
         self.close_fast();
         if self.cached_available == 0 {
-            self.cached_available = self.consumer.prefetch();
+            self.prefetch();
         }
         let granted = self
             .cached_available
@@ -184,7 +202,7 @@ impl<T, P: Teardown> Lane<T, P> {
     pub(super) fn reload_is_empty(&mut self) -> bool {
         self.close_fast();
         if self.cached_available == 0 {
-            self.cached_available = self.consumer.prefetch();
+            self.prefetch();
         }
         self.cached_available == 0
     }
@@ -211,7 +229,7 @@ impl<T, P: Teardown> Lane<T, P> {
     pub(super) fn refill(&mut self) -> Option<EmptyLane> {
         self.close_fast();
         if self.cached_available == 0 {
-            self.cached_available = self.consumer.prefetch();
+            self.prefetch();
             if self.cached_available == 0 {
                 return Some(self.settle_empty());
             }
@@ -267,7 +285,7 @@ impl<T, P: Teardown> Lane<T, P> {
     pub(super) fn settle_empty(&mut self) -> EmptyLane {
         let released = self.release_pending();
         self.signal.finish_drain();
-        self.cached_available = self.consumer.prefetch();
+        self.prefetch();
         self.burst = 0;
         if self.cached_available != 0 {
             // Fails only when a racing publication already set the lane
@@ -313,4 +331,30 @@ pub(super) enum LanePoll<T> {
         released: bool,
     },
     Stale,
+}
+
+#[cfg(all(test, not(all(feature = "loom", loom))))]
+mod tests {
+    use crate::mpsc::channel;
+
+    /// The receiver holds consumed slots back. They must not fill the small
+    /// ring that a lane starts with.
+    #[test]
+    fn a_receiver_that_keeps_up_does_not_grow_the_ring() {
+        for burst in [1, 7, 32] {
+            let (mut tx, mut rx) = channel(1024);
+            for value in 0..100 * burst {
+                tx.try_send(value).unwrap();
+                if (value + 1) % burst == 0 {
+                    // Never asks for more, which would release the slots.
+                    for _ in 0..burst {
+                        rx.try_recv().unwrap();
+                    }
+                }
+            }
+
+            let lane = rx.lanes[0].as_ref().unwrap();
+            assert_eq!(lane.consumer.allocated(), 64, "bursts of {burst}");
+        }
+    }
 }

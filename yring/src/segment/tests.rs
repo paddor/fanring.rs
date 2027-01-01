@@ -42,6 +42,24 @@ fn growing_ring_doubles_its_segment_up_to_capacity() {
 }
 
 #[test]
+fn consumer_sees_how_far_the_ring_has_grown() {
+    let (mut p, mut c) = spsc_growing::<u32>(2, 16);
+    assert_eq!(c.allocated(), 2);
+
+    push_all(&mut p, 0..3);
+    assert_eq!(
+        c.allocated(),
+        4,
+        "the consumer still reads the first segment"
+    );
+    push_all(&mut p, 3..16);
+    assert_eq!(c.allocated(), 16);
+
+    drain(&mut c);
+    assert_eq!(c.allocated(), 16);
+}
+
+#[test]
 fn growing_ring_is_not_full_while_it_can_grow() {
     let (mut p, _c) = spsc_growing::<u32>(1, 4);
     p.push(0).unwrap();

@@ -58,7 +58,7 @@ pub struct Receiver<T, P: Teardown = Deferred> {
     /// Registration resets the slot before exposing a replacement lane.
     pub(super) paused: Vec<bool>,
     /// How many of `paused` are set.
-    pub(super) paused_lanes: usize,
+    pub(super) paused_lanes: u32,
     pub(super) ready_group_cursor: usize,
     pub(super) seen_registry_generation: usize,
     pub(super) items_until_ready_poll: usize,

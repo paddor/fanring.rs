@@ -253,6 +253,12 @@ impl<T, P: Teardown> Consumer<T, P> {
         self.inner.as_ref().expect("consumer is open").capacity()
     }
 
+    /// Slots that the ring has grown to.
+    #[inline]
+    pub(crate) fn allocated(&self) -> usize {
+        self.inner.as_ref().expect("consumer is open").allocated()
+    }
+
     #[inline]
     pub(crate) fn is_disconnected(&self) -> bool {
         self.inner

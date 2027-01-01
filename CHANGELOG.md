@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A sender ring no longer grows while the receiver keeps up. The receiver held
+  back consumed slots for up to half of the ring's capacity, which is more than
+  the 64 slots that a ring starts with. It now counts the slots allocated so
+  far. A full ring still resumes at half of its capacity.
+
 ## [0.3.17] - 2026-12-31
 
 ### Changed
