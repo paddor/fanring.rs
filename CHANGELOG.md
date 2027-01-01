@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.18] - 2027-01-01
+
 ### Fixed
 
 - A sender ring no longer grows while the receiver keeps up. The receiver held
