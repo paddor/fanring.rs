@@ -225,6 +225,17 @@ impl<T> Consumer<T> {
         self.ring.capacity()
     }
 
+    /// Return the slots that the ring has grown to. At most
+    /// [`capacity`](Self::capacity), and equal to it in a fixed ring.
+    ///
+    /// The producer allocates more slots when all of these are in use. A
+    /// consumer that holds popped slots back should [`release`](Self::release)
+    /// them before it holds this many, or the ring grows without a backlog.
+    #[inline]
+    pub fn allocated(&self) -> usize {
+        self.ring.allocated(&self.reader)
+    }
+
     #[inline]
     /// Return the number of items visible to the consumer.
     pub fn len(&self) -> usize {

@@ -74,13 +74,14 @@ The application owns any value it has already popped. Fanring stores no
 application-side pending item. Tagged and plain receive views share one drain;
 only the tagged view constructs source IDs.
 
-Consumed slots are published in batches independently of lane rotation. Empty
-lane handling publishes partial batches. `release_consumed()` explicitly
-publishes consumed capacity across lanes. Bulk receives, blocking or async,
-do so before returning. Single-value receives, blocking or async, publish
-full batches as they fill and partial batches before they wait. Pausing
-publishes the lane's partial batch. Pausing and resuming do not free unread
-slots.
+Consumed slots are published in batches independently of lane rotation: half of
+the slots that the ring has grown to, so that it does not grow while the
+receiver keeps up. Empty lane handling publishes partial batches.
+`release_consumed()` explicitly publishes consumed capacity across lanes. Bulk
+receives, blocking or async, do so before returning. Single-value receives,
+blocking or async, publish full batches as they fill and partial batches before
+they wait. Pausing publishes the lane's partial batch. Pausing and resuming do
+not free unread slots.
 
 ## MPMC work distribution
 
