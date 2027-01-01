@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.26] - 2027-01-01
+
 ### Added
 
 - `Consumer::allocated` returns the slots that a growing ring has grown to.
